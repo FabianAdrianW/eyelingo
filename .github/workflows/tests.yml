@@ -1,0 +1,18 @@
+# Runs on every push and pull request. No secrets, no network, no paid API calls.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Grammar engine reference copy matches index.html and app.html
+        run: python3 tools/sync_grammar_engine.py --check
+      - name: Grammar banks and engine (node:test)
+        run: node --test tests/*.test.mjs
