@@ -416,64 +416,119 @@
     return null;
   };
 
+  /* ── KARTA „NOWA STRUKTURA" — GRAM-UI (twarde reguły, Grammar Bible §8.1) ──
+     1. Jedna rzecz na pierwszym planie: kolumna-klucz wzorca (ta, w której
+        żyją wykładniki struktury) jest pogrubiona i podkreślona; reszta ciszej.
+     2. Wykładnik podświetlony także w przykładach — uczeń widzi, GDZIE
+        w zdaniu pracuje reguła (noticing, Schmidt).
+     3. Widoczne maks. 2 zdania: zdanie z materiału porcji + 1 kanoniczne.
+        Reszta na tapnięcie. Każdy blok = inna funkcja, inny ciężar wizualny.
+     4. Karta stoi SAMA na ekranie. Wprowadzenie porcji dopiero po „Dalej".
+     5. Każde zdanie ma jawną ikonę odsłuchu; odsłuch w języku struktury. */
+  var _GRAM_AUX=/^(znaczenie|tłumaczenie|przykład|przykłady|zapis|pismo|uwaga)$/i;
+  function _gramExps(p){
+    return [].concat((p&&p.exponents)||[]).map(function(x){ return String(x||'').trim(); })
+      .filter(function(x){ return x.length>0; })
+      .sort(function(a,b){ return b.length-a.length; });
+  }
+  function _gramCellHasExp(cell, exps){
+    var c=String(cell==null?'':cell).toLowerCase();
+    for(var i=0;i<exps.length;i++){ var e=exps[i].toLowerCase(); if(e && c.indexOf(e)>=0) return true; }
+    return false;
+  }
+  /* Kolumna-klucz: ta z największą liczbą trafień wykładników; remis → bliżej
+     kolumny 1; brak trafień → kolumna 1, chyba że to „znaczenie"/„zapis". */
+  window.gramKeyCol=function(p){
+    var pa=p&&p.teach&&p.teach.paradigm; if(!pa||!pa.rows||!pa.rows.length) return -1;
+    var head=pa.head||[], rows=pa.rows, n=0;
+    rows.forEach(function(r){ n=Math.max(n,[].concat(r).length); });
+    if(n<=1) return 0;
+    var exps=_gramExps(p), sc=[];
+    for(var i=0;i<n;i++) sc.push(0);
+    rows.forEach(function(r){ [].concat(r).forEach(function(c,ci){ if(_gramCellHasExp(c,exps)) sc[ci]++; }); });
+    var best=-1, bs=0;
+    for(var k=0;k<n;k++){
+      var aux=_GRAM_AUX.test(String(head[k]||'').trim());
+      var s=sc[k]*10-(aux?5:0)-Math.abs(k-1);
+      if(sc[k]>0 && (best<0 || s>bs)){ best=k; bs=s; }
+    }
+    if(best>=0) return best;
+    return _GRAM_AUX.test(String(head[1]||'').trim()) ? 0 : 1;
+  };
+  /* Wzorzec jako prawdziwa tabela: wyrównane kolumny robią robotę za czytelnika. */
+  window.gramParadigmHTML=function(p){
+    var pa=p&&p.teach&&p.teach.paradigm; if(!pa||!pa.rows||!pa.rows.length) return '';
+    var head=pa.head||[], key=gramKeyCol(p);
+    function cls(ci){
+      if(ci===key) return 'gram-c-key';
+      if(ci===0) return 'gram-c-lab';
+      return _GRAM_AUX.test(String(head[ci]||'').trim())?'gram-c-aux':'gram-c-sub';
+    }
+    var h='<div class="gram-para"><table class="gram-tbl">';
+    if(head.length){
+      h+='<thead><tr>'+head.map(function(c,ci){
+        return '<th class="'+(ci===key?'gram-h-key':'')+'">'+_e(c)+'</th>'; }).join('')+'</tr></thead>';
+    }
+    h+='<tbody>';
+    pa.rows.forEach(function(r){
+      h+='<tr>'+[].concat(r).map(function(c,ci){ return '<td class="'+cls(ci)+'">'+_e(c)+'</td>'; }).join('')+'</tr>';
+    });
+    return h+'</tbody></table></div>';
+  };
+  /* Podświetlenie wykładnika w zdaniu (po escapowaniu, całe słowa). */
+  window.gramHiExp=function(text, p){
+    var s=_e(text), exps=_gramExps(p); if(!exps.length) return s;
+    try{
+      var alt=exps.map(function(x){ return _e(x).replace(/[-\/\\^$*+?.()|[\]{}]/g,'\\$&').replace(/\s+/g,'\\s+'); }).join('|');
+      var re=new RegExp('(^|[^\\p{L}\\p{M}])('+alt+')(?=[^\\p{L}\\p{M}]|$)','giu');
+      return s.replace(re,function(m,pre,w){ return pre+'<mark class="gram-mk">'+w+'</mark>'; });
+    }catch(e){ return s; }
+  };
+  /* Reguła: terminy w „…" dostają wagę — reszta zdania zostaje cicha. */
+  window.gramRuleHTML=function(t){
+    return _e(t).replace(/„([^”"]{1,40})[”"]/g,'<b>„$1”</b>');
+  };
+  var _GRAM_SAY='<svg class="gram-say-ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>';
+  function _gramExHTML(ex, p, extraCls){
+    var nat=String(ex.native||ex.target_native||'').trim();
+    return '<div class="gram-ex'+(extraCls?' '+extraCls:'')+'" role="button" tabindex="0" data-say="'+_e(nat||ex.target)+'" title="Posłuchaj">'
+      +'<div class="gram-ex-row"><div class="gram-ex-t">'+gramHiExp(ex.target,p)+'</div>'+_GRAM_SAY+'</div>'
+      +(nat?'<div class="gram-ex-n">'+_e(nat)+'</div>':'')
+      +(ex.pl?'<div class="gram-ex-p">'+_e(ex.pl)+'</div>':'')+'</div>';
+  }
+
   window.gramCardHTML=function(id, opts){
     var p=(typeof id==='object'&&id)?id:gramPoint(id);
     if(!p||!p.teach) return '';
     opts=opts||{};
     var t=p.teach, h='';
     h+='<div class="gram-card">';
-    h+='<div class="gram-eyebrow">'+_e(opts.eyebrow||'Nowa struktura')+'</div>';
+    if(opts.eyebrow!=='') h+='<div class="gram-eyebrow">'+_e(opts.eyebrow||'Nowa struktura')+'</div>';
     h+='<div class="gram-title">'+_e(p.name_pl)+'</div>';
-    if(t.rule_pl) h+='<div class="gram-rule">'+_e(t.rule_pl)+'</div>';
+    if(t.rule_pl) h+='<div class="gram-rule">'+gramRuleHTML(t.rule_pl)+'</div>';
+    h+=gramParadigmHTML(p);
 
-    if(t.paradigm&&t.paradigm.rows&&t.paradigm.rows.length){
-      var head=t.paradigm.head||[];
-      h+='<div class="gram-para">';
-      if(head.length){
-        h+='<div class="gram-prow gram-phead">'+head.map(function(c){
-          return '<div class="gram-pcell">'+_e(c)+'</div>'; }).join('')+'</div>';
-      }
-      t.paradigm.rows.forEach(function(r){
-        var cells=[].concat(r);
-        h+='<div class="gram-prow">'+cells.map(function(c,ci){
-          var last=(ci===cells.length-1);
-          return '<div class="gram-pcell'+(last?' gram-pkey':'')+'">'+_e(c)+'</div>';
-        }).join('')+'</div>';
-      });
-      h+='</div>';
-    }
-
-    // Najpierw material wlasny porcji, dopiero potem przyklady kanoniczne.
-    // Uczen ma zobaczyc regule na slowach, ktorych wlasnie uzywa — inaczej
-    // struktura i lekcja zostaja dwoma osobnymi swiatami.
+    // Najpierw materiał własny porcji, potem przykłady kanoniczne (Grammar Bible §8).
+    var shown=0, rest=[];
     var _cx=opts.example||((typeof gramGetExample==='function')?gramGetExample(p.id):null);
     if(_cx&&_cx.target){
-      h+='<div class="gram-ctx"><div class="gram-ctx-lab">W tej porcji</div>'
-        +'<div class="gram-ex" data-say="'+_e(_cx.target)+'">'
-        +'<div class="gram-ex-t">'+_e(_cx.target)+'</div>'
-        +(_cx.pl?'<div class="gram-ex-p">'+_e(_cx.pl)+'</div>':'')
-        +'</div></div>';
+      h+='<div class="gram-ctx"><div class="gram-ctx-lab">W tej porcji</div>'+_gramExHTML(_cx,p,'')+'</div>';
+      shown++;
     }
-
-    if(t.examples&&t.examples.length){
-      h+='<div class="gram-exs">';
-      t.examples.forEach(function(ex){
-        // Pismo oryginalne siedzialo w modelu danych od wersji 2.0 i nie bylo
-        // renderowane nigdzie — bank japonski niosl kane i kanji, ktorych nikt
-        // nie widzial. Kolejnosc jak w Tablicy: transliteracja, pod nia zapis.
-        // Do wymowy podajemy oryginal, jesli jest — lektor czytajacy
-        // transliterację wymawia ja jak tekst polski.
-        var nat=String(ex.target_native||'').trim();
-        h+='<div class="gram-ex" data-say="'+_e(nat||ex.target)+'">'
-          +'<div class="gram-ex-t">'+_e(ex.target)+'</div>'
-          +(nat?'<div class="gram-ex-n">'+_e(nat)+'</div>':'')
-          +(ex.pl?'<div class="gram-ex-p">'+_e(ex.pl)+'</div>':'')+'</div>';
-      });
+    var exs=[].concat(t.examples||[]).filter(function(x){ return x&&x.target; });
+    if(exs.length){
+      var vis=[];
+      exs.forEach(function(ex){ if(shown<2){ vis.push(ex); shown++; } else rest.push(ex); });
+      h+='<div class="gram-exs">'+vis.map(function(ex){ return _gramExHTML(ex,p,''); }).join('');
+      if(rest.length){
+        h+='<details class="gram-more"><summary>Więcej przykładów ('+rest.length+')</summary>'
+          +rest.map(function(ex){ return _gramExHTML(ex,p,''); }).join('')+'</details>';
+      }
       h+='</div>';
     }
 
     if(t.contrast_pl){
-      h+='<div class="gram-warn"><span class="gram-warn-ic">!</span><span>'+_e(t.contrast_pl)+'</span></div>';
+      h+='<div class="gram-warn"><span class="gram-warn-ic">!</span><span><b class="gram-warn-lab">Typowy błąd.</b> '+gramRuleHTML(t.contrast_pl)+'</span></div>';
     }
     h+='</div>';
     return h;
@@ -765,22 +820,8 @@
       var mode=_scOrder[mi];
       if(mode==='hidden') continue;
       var t=p.teach, inner='';
-      if(t.rule_pl) inner+='<div class="gram-sc-rule">'+_e(t.rule_pl)+'</div>';
-      if(t.paradigm&&t.paradigm.rows&&t.paradigm.rows.length){
-        var head=t.paradigm.head||[];
-        inner+='<div class="gram-para">';
-        if(head.length){
-          inner+='<div class="gram-prow gram-phead">'+head.map(function(c){
-            return '<div class="gram-pcell">'+_e(c)+'</div>'; }).join('')+'</div>';
-        }
-        t.paradigm.rows.forEach(function(r){
-          var cells=[].concat(r);
-          inner+='<div class="gram-prow">'+cells.map(function(c,ci){
-            return '<div class="gram-pcell'+((ci===cells.length-1)?' gram-pkey':'')+'">'+_e(c)+'</div>';
-          }).join('')+'</div>';
-        });
-        inner+='</div>';
-      }
+      if(t.rule_pl) inner+='<div class="gram-sc-rule">'+gramRuleHTML(t.rule_pl)+'</div>';
+      inner+=gramParadigmHTML(p);
       if(!inner) continue;
       var open=(mode==='full');
       var lab=(st==='stale')?'Wzorzec — do odswiezenia':'Wzorzec';

@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════
    Eyelingo — TRYB NAUCZYCIELA (web index.html + PWA app.html)
    Dwa istniejące konta łączą się kodem/QR; jedno występuje jako nauczyciel (PRO).
-   Baza: migracja 20261021_tutor_mode.sql (tutor_links, tutor_link_sets, tutor_link_codes + RPC).
+   Baza: migracja supabase/migrations/20261021_tutor_mode.sql (tutor_links, tutor_link_sets, tutor_link_codes + RPC).
    Zasady:
    • nauka w trybie nauczyciela NIE zapisuje się do powtórek (straż zapisu poniżej),
    • tryb żyje tylko w sesji karty (sessionStorage) — po zamknięciu karty wraca normalny zapis,
