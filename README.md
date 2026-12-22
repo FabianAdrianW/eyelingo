@@ -4,6 +4,8 @@
 
 **An AI-powered language-learning platform — built and shipped to production by one person.**
 
+[![Tests](https://github.com/FabianAdrianW/eyelingo/actions/workflows/tests.yml/badge.svg)](https://github.com/FabianAdrianW/eyelingo/actions/workflows/tests.yml)
+
 Web · installable mobile PWA · desktop app &nbsp;•&nbsp; 14 languages &nbsp;•&nbsp; ~56,000 learning items &nbsp;•&nbsp; A1–C2
 
 [eyelingo.app](https://eyelingo.app)
@@ -53,10 +55,10 @@ That discipline — not raw coding speed — is why one person could ship this a
 | **AI lesson engine** | Multi-step, state-machine lesson flow: start → generate → evaluate answer → complete/resume, with server-side state | Serverless edge functions (Deno / TypeScript), Anthropic Claude via OpenRouter |
 | **Adaptive review** | SM-2 spaced repetition over ~56,000 items, per-item memory model from response-latency and exposure signals, CEFR-keyed difficulty | PostgreSQL |
 | **Ambient layer** | Peripheral flashcard overlays during normal computer work, feeding the same knowledge state the lessons read from | PyQt6 desktop companion |
-| **Grammar engine** | Rule banks A1–C2 across 14 languages, prerequisite graph, progress tracking | JSON grammar banks + `grammar-engine.js` |
+| **Grammar engine** | 578 rules across 14 languages (A1–A2; English to B1), prerequisite graph, validator that cuts AI-generated exercises using untaught grammar | JSON grammar banks + `grammar-engine.js` |
 | **Data** | Normalised schema, Row-Level Security on every table, RPC functions, single source of truth shared by 3 clients | Supabase / PostgreSQL (EU region) |
 | **Clients** | Vanilla-JS single-page web app, installable offline-first PWA, PyQt6 desktop companion | JS / HTML / CSS, Python |
-| **Integrations** | Subscription/payment flow (integrated end to end), text-to-speechh behind a proxy with a Web Speech fallback, first-party event analytics | Stripe, ElevenLabs |
+| **Integrations** | Subscription/payment flow (integrated end to end), text-to-speech behind a proxy with a Web Speech fallback, first-party event analytics | Stripe, ElevenLabs |
 | **Delivery** | CI build matrix for Windows/macOS, packaged installers, auto-update over the GitHub Releases API. Public distribution is pending a code-signing certificate — the desktop build runs, but an unsigned installer is blocked by OS gatekeepers until then. |
 
 ## Repository map
@@ -66,13 +68,33 @@ That discipline — not raw coding speed — is why one person could ship this a
 | `index.html` | The web application (single-page, vanilla JS) |
 | `app.html` / `eyelingo-app.html` | Mobile PWA surface |
 | `fiszki_app.py` | Desktop companion app (PyQt6) — the ambient overlay layer |
-| `grammar-engine.js`, `data/grammar/`, `grammar-bank.*.json` | Grammar engine and per-language rule banks |
-| `.github/workflows/` | CI: cross-platform build and release automation |
+| `grammar-engine.js`, `data/grammar/` | Grammar engine (reference copy of the code inlined in `index.html`/`app.html`) and per-language rule banks |
+| `tests/`, `tools/sync_grammar_engine.py` | Automated tests — see [Tests](#tests) |
+| `.github/workflows/` | CI: tests on every push, cross-platform desktop build and release, scheduled health checks |
 | `installer/`, `eyelingo.spec` | Desktop packaging |
 | `service-worker.js`, `manifest.json` | PWA / offline support |
 | `nauka/` | SEO content hub |
 | `freak/` | A standalone interactive piece I built as a job application — separate from the product |
 | `sitemap.xml`, `robots.txt` | SEO plumbing |
+
+## Tests
+
+The part of the product most likely to fail silently is the AI tutor: an LLM writes each lesson portion, and a learner who meets grammar they were never taught just gets stuck. The grammar engine is the guardrail — it decides what may be taught next and cuts exercises that use anything else. So that is what the test suite pins down, running the real engine code against the real banks on every push ([`tests.yml`](.github/workflows/tests.yml)):
+
+| Suite | What it guarantees |
+|---|---|
+| [`grammar-banks.test.mjs`](tests/grammar-banks.test.mjs) | All 14 banks: unique ids, valid CEFR levels, teaching content present, every prerequisite exists, sits at the same or a lower level and earlier in the syllabus (so the graph has no cycles) |
+| [`grammar-engine.test.mjs`](tests/grammar-engine.test.mjs) | Nothing becomes teachable before its prerequisites (in every bank); a B1 learner isn't taught A1 basics; presumed knowledge is withdrawn only on repeated, dominant evidence; SM-2 scheduling; the output validator keeps legal exercises, cuts ones that declare or merely contain an untaught structure, and matches whole words only |
+| `sync_grammar_engine.py --check` | The engine runs inlined in two HTML files; the check fails the build if the copies drift apart or from `grammar-engine.js` |
+
+The suite was checked against deliberate bugs (dropping the prerequisite check, removing the word-boundary in the sieve, accepting productive exercises without declared grammar) — each one turns the build red.
+
+```bash
+node --test tests/*.test.mjs
+python3 tools/sync_grammar_engine.py --check
+```
+
+Separately, scheduled workflows check that every AI model the app routes to is still available ([`ai-models-check.yml`](.github/workflows/ai-models-check.yml)) and that one account cannot read another's data through the public API ([`izolacja.yml`](.github/workflows/izolacja.yml)).
 
 ## See it in action
 
