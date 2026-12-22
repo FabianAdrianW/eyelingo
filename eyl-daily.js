@@ -25,24 +25,25 @@
     var st=store(uid), c=course(st); if(!c) return null;
     var r=await db.rpc('catalog_categories',{p_lang:c.lang}), rows=(r&&!r.error&&r.data)||[];
     if(c.level) rows=rows.filter(function(x){ return (x.all_levels||[]).indexOf(c.level)>=0; });
+    else { var R={A1:1,A2:2,B1:3,B2:4,C1:5,C2:6}; rows=rows.map(function(x,i){ return [x,i]; }).sort(function(a,b){ return (R[a[0].level]||9)-(R[b[0].level]||9)||a[1]-b[1]; }).map(function(x){ return x[0]; }); }
     var started=[], fresh=[];
     rows.forEach(function(x){
       var keys=x.keys||[], left=keys.filter(function(k){ return !st[k]; }); if(!left.length) return;
       (left.length<keys.length?started:fresh).push({id:x.id,label:x.label,left:left});
     });
-    var want={}, cats=[], total=0;
-    started.concat(fresh).some(function(x){ cats.push(x); x.left.slice(0,n-total).forEach(function(k){ if(!want[k]){ want[k]=1; total++; } }); return total>=n; });
-    return {lang:c.lang,level:c.level,cats:cats,want:want,total:total};
+    // Klucze kategorii obejmują wszystkie poziomy, więc o tym, które słowa wejdą, decyduje dopiero cardsFor.
+    var cats=started.concat(fresh), total=0; cats.some(function(x){ total=Math.min(n,total+x.left.length); return total>=n; });
+    return {lang:c.lang,level:c.level,cats:cats,store:st,n:n,total:total};
   }
 
   async function cardsFor(p){
     var L=await db.from('languages').select('id').eq('code',p.lang).limit(1), lid=L&&L.data&&L.data[0]&&L.data[0].id; if(lid==null) return [];
     var out=[], seen={};
-    for(var i=0;i<p.cats.length;i++){
+    for(var i=0;i<p.cats.length&&out.length<p.n&&i<25;i++){
       var q=db.from('flashcards').select('id,word,translation').eq('language_id',lid).eq('category_id',p.cats[i].id).eq('active',true);
       if(p.level){ var V=await db.from('levels').select('id').eq('code',p.level).limit(1); if(V&&V.data&&V.data[0]) q=q.eq('level_id',V.data[0].id); }
       var r=await q.order('sort_order',{ascending:true}).limit(1000);
-      ((r&&r.data)||[]).forEach(function(c){ var k=_usrsCK(c.word,c.translation); if(p.want[k]&&!seen[k]){ seen[k]=1; out.push({word:c.word,translation:c.translation,flashcard_id:c.id,lang:p.lang}); } });
+      ((r&&r.data)||[]).forEach(function(c){ var k=_usrsCK(c.word,c.translation); if(out.length<p.n&&!p.store[k]&&!seen[k]){ seen[k]=1; out.push({word:c.word,translation:c.translation,flashcard_id:c.id,lang:p.lang}); } });
       // pełna kategoria służy też jako pula odpowiedzi w Multiwyborze
       window._trybExtraPool=((r&&r.data)||[]).map(function(c){ return {word:c.word,translation:c.translation,lang:p.lang}; });
     }
