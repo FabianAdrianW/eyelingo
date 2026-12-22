@@ -19,7 +19,7 @@
  * ──────────────────────────────────────────────────────────────────────────
  */
 
-const CACHE = 'eyelingo-shell-v28';   // bump wersji => stary, zepsuty cache zostaje wyczyszczony
+const CACHE = 'eyelingo-shell-v29';   // bump wersji => stary, zepsuty cache zostaje wyczyszczony
 
 // Pliki shellu (ścieżki względne — działają też pod /repo/ na GitHub Pages)
 const SHELL = [
@@ -83,8 +83,8 @@ self.addEventListener('fetch', function (event) {
       fetch(req, { cache: 'no-cache' })
         .then(function (res) {
           // KLUCZOWE: zapisujemy pod adresem TEJ konkretnej strony, nie pod index.html.
-          const copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+          // Błędów (np. 404 w trakcie publikacji) nie zapamiętujemy — inaczej plik zostaje „zepsuty" do kolejnego wejścia.
+          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, copy); }); }
           return res;
         })
         .catch(function () {
@@ -106,8 +106,8 @@ self.addEventListener('fetch', function (event) {
     caches.match(req).then(function (cached) {
       const network = fetch(req)
         .then(function (res) {
-          const copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+          // Błędów (np. 404 w trakcie publikacji) nie zapamiętujemy — inaczej plik zostaje „zepsuty" do kolejnego wejścia.
+          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, copy); }); }
           return res;
         })
         .catch(function () { return cached; });
