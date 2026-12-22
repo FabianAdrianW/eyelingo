@@ -9,8 +9,8 @@
    „Zmień tryb” zastąpiony zakładkami trybów (aktywny tryb zawsze widoczny). */
 (function(){
   'use strict';
-  var MODES=[['flip','Przeglądanie'],['mc','Multiwybór'],['write','Wpisywanie'],['memorize','Zapamiętywanie']];
-  var REV_MODES=[['write','Wpisywanie'],['mc','Multiwybór'],['memorize','Zapamiętywanie'],['flip','Odwracanie']];
+  var MODES=[['flip','Przeglądanie'],['mc','Multiwybór'],['write','Wpisywanie'],['memorize','Zapamiętywanie'],['listen','Ze słuchu']];
+  var REV_MODES=[['write','Wpisywanie'],['mc','Multiwybór'],['memorize','Zapamiętywanie'],['flip','Odwracanie'],['listen','Ze słuchu']];
   var CODE={en:'EN',es:'ES',de:'DE',fr:'FR',it:'IT',nl:'NL',pt:'PT',no:'NO',ru:'RU',uk:'UK',ar:'AR',jp:'JA',zh:'ZH',ko:'KO',pl:'PL'};
   function $(id){ return document.getElementById(id); }
   function native(){ try{ return (typeof window.eylNative==='function')?window.eylNative():'pl'; }catch(e){ return 'pl'; } }
@@ -82,7 +82,7 @@
     try{
       var m=_trybMode;
       if(m==='flip' && typeof loadTrybFlipCard==='function') loadTrybFlipCard();
-      else if(m==='mc' && typeof loadTrybMCCard==='function') loadTrybMCCard();
+      else if((m==='mc'||m==='listen') && typeof loadTrybMCCard==='function') loadTrybMCCard();
       else if(m==='memorize' && typeof loadTrybMemorizeCard==='function') loadTrybMemorizeCard();
       else if(typeof loadTrybCard==='function') loadTrybCard();
     }catch(e){}
@@ -134,7 +134,7 @@
       window.startTrybMode(m);
     });
     bar.appendChild(seg);
-    bar.appendChild(dirSeg(function(){ reloadCard(); }));
+    if(_trybMode!=='listen') bar.appendChild(dirSeg(function(){ reloadCard(); }));
     var top=$('ty-top');
     if(top && top.nextSibling) session.insertBefore(bar,top.nextSibling); else session.insertBefore(bar,session.firstChild);
     return bar;

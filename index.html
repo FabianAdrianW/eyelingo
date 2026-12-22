@@ -193,7 +193,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="i18n.js?v=16"></script>
+<script src="i18n.js?v=17"></script>
 <script src="eyl-settle.js?v=4"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3341,6 +3341,7 @@ body.nav-shrunk:has(#page-home.active) .nav-logo img{height:24px!important}
           <button class="btn btn-orange btn-lg" id="dash-next-btn" onclick="switchTab('community')">Wybierz zestaw</button>
           <button class="btn dash-btn-line btn-lg" id="dash-next-alt" onclick="switchTab('community')" hidden></button>
         </div>
+        <div class="dash-goal" id="dash-goal" hidden></div>
       </div>
       <div class="dash-hero-side">
         <div class="dhs-item"><div class="dhs-v" id="dash-stat-total">0</div><div class="dhs-l">słów w nauce</div></div>
@@ -3355,6 +3356,9 @@ body.nav-shrunk:has(#page-home.active) .nav-logo img{height:24px!important}
       <div class="d7-chart" id="d7-chart"></div>
       <div class="d7-foot">Liczba słów do powtórki w kolejnych dniach. Każde wraca, zanim zdążysz je zapomnieć.</div>
     </div>
+
+    <!-- ═══ TRUDNE SŁOWA (eyl-daily.js) ═══ -->
+    <div class="dcard dash-hard" id="dash-hard" hidden></div>
 
     <div class="drow">
       <div class="dcard">
@@ -9245,6 +9249,7 @@ function showTrybModePicker(){
   grid.appendChild(trybModeCard('write', ICO.keyboard, 'Wpisywanie', 'Wpisz tłumaczenie z pamięci', '#0f6e56', _known?'Polecane':''));
   grid.appendChild(trybModeCard('memorize', ICO.brain, 'Zapamiętywanie', 'Najpierw wybierasz, potem wpisujesz', '#7c5cbf'));
   }
+  grid.appendChild(trybModeCard('listen', '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="14" width="5" height="7" rx="2"/><rect x="16.5" y="14" width="5" height="7" rx="2"/>', 'Ze słuchu', 'Słyszysz słowo i wybierasz znaczenie', '#1a2340'));
   picker.appendChild(grid);
 
   // Direction + SRS row
@@ -9287,7 +9292,7 @@ function showTrybModePicker(){
 
 function trybModeCard(mode, iconPaths, title, desc, color, badge){
   var div = document.createElement('div');
-  div.className='ty-mode'; div.setAttribute('role','button'); div.tabIndex=0;
+  div.className='ty-mode is-'+mode; div.setAttribute('role','button'); div.tabIndex=0;
   div.style.cssText = 'background:#fff;border:1.5px solid var(--border);border-radius:18px;padding:24px 18px;cursor:pointer;transition:all .2s;text-align:center';
   // hex → rgba dla delikatnego tła ikony
   function rgba(hex,a){ var h=hex.replace('#',''); if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2]; var n=parseInt(h,16); return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+a+')'; }
@@ -9312,6 +9317,9 @@ function trybToggleDirection(){
 
 function startTrybMode(mode){
   _trybMode = mode;
+  // „Ze słuchu" zawsze pyta o znaczenie obcego słowa; po wyjściu wraca wybrany kierunek.
+  if(mode==='listen'){ if(!window._trybDirBack) window._trybDirBack=_trybCardDirection; _trybCardDirection='foreign'; }
+  else if(window._trybDirBack){ _trybCardDirection=window._trybDirBack; window._trybDirBack=null; }
   // Przegladanie = ogladanie. Nie zapisuje do powtorek, chyba ze uzytkownik
   // sam wlaczyl zapis. Pozostale tryby to nauka i zapisuja jak dotad.
   try{
@@ -9382,7 +9390,7 @@ function startTrybMode(mode){
 
   if(mode === 'flip'){
     loadTrybFlipCard();
-  } else if(mode === 'mc'){
+  } else if(mode === 'mc' || mode === 'listen'){
     loadTrybMCCard();
   } else if(mode === 'memorize'){
     _trybMemBatchStart=0; _trybMemPos=0; _trybMemPhase='mc';
@@ -9725,6 +9733,7 @@ function loadTrybMCCard(){
       btn.onclick = function(){
         if(btn.dataset.answered) return;
         var isCorrect = opt === correctAnswer;
+        if(_trybMode==='listen') _trybListenReveal(frontText);
         try{ if(window._trybSRSEnabled!==false){ var _ns=sm2Local(card,isCorrect?4:1); saveTrybSRS(card,_ns); usrsRecord(card,_ns); } }catch(_e){}
         grid.querySelectorAll('button').forEach(function(b){
           b.dataset.answered = '1'; b.disabled = true; b.onmouseover = null;
@@ -9761,6 +9770,7 @@ function loadTrybMCCard(){
   if(num) num.textContent = _trybIdx+1;
   if(prog) prog.style.width = Math.round(_trybIdx/_trybCards.length*100) + '%';
   document.onkeydown = _trybMCKeys;
+  if(_trybMode==='listen') _trybListenSkin(card);
 }
 
 
@@ -9960,7 +9970,7 @@ function _trybMCOptions(card,correct){
   function front(c){ return String((ff?c.word:c.translation)||'').trim().toLowerCase(); }
   var used={}; used[String(correct).trim().toLowerCase()]=1;
   var f0=front(card), lang=String(card.lang||''), out=[];
-  var pool=shuffleArr((_trybCards||[]).concat(_trybSetCards||[],window._trybExtraPool||[]));
+  var pool=shuffleArr((_trybCards||[]).concat(_trybSetCards||[])), extra=shuffleArr((window._trybExtraPool||[]).slice());   // pula dodatkowa tylko, gdy zestaw jest za mały
   function take(sameLang){
     for(var i=0;i<pool.length && out.length<3;i++){
       var c=pool[i], b=back(c), k=b.toLowerCase();
@@ -9969,11 +9979,26 @@ function _trybMCOptions(card,correct){
       used[k]=1; out.push(b);
     }
   }
-  take(true); if(ff && out.length<3) take(false);
+  take(true); if(out.length<3){ pool=extra; take(true); pool=(_trybCards||[]).concat(extra); if(ff) take(false); }
   out.push(correct);
   return shuffleArr(out);
 }
 /* Klawisze 1–4 w Multiwyborze (Enter = „Dalej", bo przycisk dostaje fokus). */
+function _trybListenSay(){
+  var c=_trybCards[_trybIdx]; if(!c||!c.word||!window.eylSay) return;
+  window.eylSay(c.word, _eylTrueLang({word:c.word,lang:(c.lang||window._trybStudyLang||'')})||'en');
+}
+function _trybListenSkin(card){
+  var w=document.getElementById('tryb-card-word'); if(!w) return;
+  var r=document.getElementById('tryb-card-romaji'); if(r) r.style.visibility='hidden';
+  w.innerHTML='<button type="button" class="ty-listen" aria-label="Odtwórz słowo jeszcze raz"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>';
+  w.firstChild.onclick=function(e){ e.stopPropagation(); _trybListenSay(); };
+  var at=_trybIdx; setTimeout(function(){ if(_trybMode==='listen' && _trybIdx===at) _trybListenSay(); },260);
+}
+function _trybListenReveal(text){
+  var w=document.getElementById('tryb-card-word'); if(w) w.textContent=text;
+  var r=document.getElementById('tryb-card-romaji'); if(r) r.style.visibility='';
+}
 function _trybMCKeys(e){
   if(eylTypingTarget(e)||e.ctrlKey||e.metaKey||e.altKey) return;
   var m=/^(?:Digit|Numpad)([1-4])$/.exec(e.code||''); if(!m) return;
@@ -26290,7 +26315,8 @@ input[type="search"]:focus,input[type="number"]:focus{
 </script>
 <script src="vendor/qrcode-generator.min.js" defer></script>
 <script src="tutor-mode.js?v=8" defer></script>
-<script src="tryb-ui.js?v=2" defer></script>
-<link rel="stylesheet" href="eyl-ux.css?v=1">
+<script src="tryb-ui.js?v=3" defer></script>
+<link rel="stylesheet" href="eyl-ux.css?v=2">
 <script src="eyl-ux.js?v=1" defer></script>
+<script src="eyl-daily.js?v=1" defer></script>
 <script src="community.js?v=2" defer></script>
