@@ -27,7 +27,7 @@ const picked = new Map<Role, { at: number; v: string[] }>()
 async function models(role: Role): Promise<string[]> {
   const c = picked.get(role)
   if (c && Date.now() - c.at < 60_000) return c.v
-  let v = role === "make" ? ["google/gemini-3.7-flash", "google/gemini-3.5-flash"] : ["google/gemini-3.7-flash", "google/gemini-3.5-flash-lite"]
+  let v = ["google/gemini-3.7-flash", "google/gemini-3.5-flash-lite"]
   try {
     const a = await rest(`ai_models?select=primary_model,fallback_model&function_key=eq.${role === "make" ? "seria" : "seria_check"}`)
     if (a?.[0]) v = [a[0].primary_model, a[0].fallback_model].filter(Boolean)

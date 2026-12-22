@@ -136,3 +136,13 @@ test('kontrola zdań: fiszka w luce, uczciwa podpowiedź, jedno pismo', () => {
   assert.equal(v('en', 'x', 'I {go} home.', 'He {goes~go} there.', ['go']).item.r2.s, 'He {goes} there.');
   assert.equal(v('uk', 'театр', 'Ми {в теatрі} зараз.', 'Ми {тут} є.').why, 'r1 złe pismo');
 });
+
+test('luka bez odpowiedzi nie trafia na ekran', () => {
+  const it = (r1, r2) => ({ r1: { s: r1, pl: 'a' }, r2: { s: r2, pl: 'b' } });
+  for (const [a, b] of [['A {simple} rule.', 'This is {a~jakaś} {…} rule.'], ['A {…} rule.', 'A {simple} rule here.'], ['A {simple} rule.', 'This {is/…} it.']]) {
+    assert.ok(!lib.validate('en', it(a, b)).item, a + b); assert.equal(C.sane(it(a, b)), null, a + b);
+  }
+  assert.ok(lib.validate('en', it('I am {30} today.', 'She {is~be} {30} now.')).item);
+  assert.ok(lib.validate('jp', it('{会議^kaigi} です^desu', '{会議^kaigi} に^ni {出ます^demasu~出る^deru}')).item);
+  assert.ok(C.sane(it('A {simple} rule.', 'This {is~be} it.')));
+});

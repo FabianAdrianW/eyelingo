@@ -97,8 +97,8 @@ function kinds(gaps,word,noPoint){ if(noPoint)return gaps.map(function(){return'
   if(h[0]!==h[1])return h.map(function(x){return x?'g':'w'});
   var w=bare(base(word)).split(' '), sc=gaps.map(function(g){var a=bare(base(g.ans[0])).split(' '),m=0;a.forEach(function(x){w.forEach(function(y){var i=0;while(i<x.length&&x[i]===y[i])i++;if(y.length>2)m=Math.max(m,i/y.length)})});return m});
   return sc[0]>=sc[1]?['w','g']:['g','w']}
-/* pytanie, które różni się od zdania samym znakiem zapytania, nie jest przekształceniem */
-function sane(it){ if(it&&it.r2&&it.r2.x)it.r2.x=it.r2.x.filter(function(x){return!/\/|\.\.\./.test(x)}); if(it&&it.r3){var q=base(it.r3.q);it.r3.a=(it.r3.a||[]).filter(function(x){return base(x)!==q});if(!it.r3.a.length)delete it.r3} return it }
+/* ostatnie sito przed ekranem: luka musi mieć odpowiedź, a pytanie różnić się od zdania czymś więcej niż znakiem zapytania */
+function sane(it){ if(it&&[it.r1,it.r2].some(function(r){return r&&parse(r.s).some(function(g){return g.ans&&g.ans.some(function(a){return!base(a)})})}))return null; if(it&&it.r2&&it.r2.x)it.r2.x=it.r2.x.filter(function(x){return!/\/|\.\.\./.test(x)}); if(it&&it.r3){var q=base(it.r3.q);it.r3.a=(it.r3.a||[]).filter(function(x){return base(x)!==q});if(!it.r3.a.length)delete it.r3} return it }
 var CORE={sane:sane,LANGS:LANGS,X:X,nat:nat,read:read,base:base,bare:bare,forms:forms,grade:grade,parse:parse,fill:fill,toks:toks,pair:pair,clean:clean,wordForms:wordForms,hasArt:hasArt,sameSense:sameSense,wordItem:wordItem,bankTasks:bankTasks,parts:parts,fit:fit,isVerb:isVerb,wordQ:wordQ,gramQ:gramQ,kinds:kinds,shuf:shuf,ONLYPUN:ONLYPUN};
 if(typeof module!=='undefined'&&module.exports){ module.exports=CORE; return; }
 if(root.EylSeria)return;
@@ -367,7 +367,7 @@ function snap(){ if(!S||!S.q||!S.uid||S.phase==='end')return; var a=LS.get('eyl_
   Object.keys(a).sort(function(x,y){return a[y].at-a[x].at}).slice(4).forEach(function(k){delete a[k]}) } LS.set('eyl_seria_snap_'+S.uid,a) }
 function clearSnap(){ var a=LS.get('eyl_seria_snap_'+S.uid,{}); delete a[S.key]; LS.set('eyl_seria_snap_'+S.uid,a) }
 function resume(){ var s=snapGet(); if(!s||s.part>=S.parts.length){clearSnap();drawSetup();return} S.point=(s.point==='none'||byId(s.point))?s.point:'none'; pickPart(s.part); if(S.cards.map(ck).join()!==s.ck.join()){clearSnap();drawSetup();return}
-  ['only','ids','known','items','q','pos','w','gr','fixes','spent','r3'].forEach(function(k){S[k]=s[k]}); S.run=++RUN; S.saved_=false; S.tile=L().scr?LS.get('eyl_seria_tile_s',true):LS.get('eyl_seria_tile_l',false); ev('seria_resume',{left:s.left}); var m=S.ids.filter(function(i){return!S.items[i]}); if(m.length)loadItems(m); run() }
+  ['only','ids','known','items','q','pos','w','gr','fixes','spent','r3'].forEach(function(k){S[k]=s[k]}); Object.keys(S.items).forEach(function(i){S.items[i]=sane(S.items[i])}); S.run=++RUN; S.saved_=false; S.tile=L().scr?LS.get('eyl_seria_tile_s',true):LS.get('eyl_seria_tile_l',false); ev('seria_resume',{left:s.left}); var m=S.ids.filter(function(i){return!S.items[i]}); if(m.length)loadItems(m); run() }
 
 /* ── koniec ── */
 /* wszystkie słowa naraz: zamknięcie telefonu zaraz po serii nie może zgubić części zapisu */
