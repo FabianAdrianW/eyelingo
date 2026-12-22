@@ -193,7 +193,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="i18n.js?v=19"></script>
+<script src="i18n.js?v=20"></script>
 <script src="eyl-settle.js?v=4"></script>
 <script src="eyl-safe.js?v=1"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -2137,7 +2137,7 @@ window.switchMatTab = function(tab){
   if(search) search.value='';
   if(tab==='mine'){
     if(title) title.textContent='Ucz się z fiszek';
-    if(sub) sub.textContent='Wybierz zestaw — przeglądaj słówka i ćwicz w czterech trybach.';
+    if(sub) sub.textContent='Wybierz zestaw — przeglądaj słówka i ćwicz w kilku trybach.';
     if(grid){ grid.style.display='grid'; }
     if(createBtn&&window._matMyUid) createBtn.style.display='block';
     if(_dh) _dh.style.display='flex';
@@ -2434,7 +2434,7 @@ function eylPrefLoad(){
       MINE_IDS.forEach(function(id){ var el=document.getElementById(id); if(el) el.style.display='none'; });
       var box=_seg(); if(box) box.style.display='block';
       if(title) title.textContent='Ucz się z fiszek';
-      if(sub) sub.textContent='Wybierz zestaw — przeglądaj słówka i ćwicz w czterech trybach.';
+      if(sub) sub.textContent='Wybierz zestaw — przeglądaj słówka i ćwicz w kilku trybach.';
       var _sb=document.getElementById('mat-sidebar'); if(_sb){ _sb.style.display=''; _sb.style.visibility=''; }
       var _sbt=document.getElementById('mat-sidebar-toggle'); if(_sbt) _sbt.style.display='none';
       var _cat=document.getElementById('mat-sb-catalogs'); if(_cat) _cat.style.display='none';
@@ -5580,7 +5580,7 @@ window.matSetLangApply=async function(setId, code){
       <div class="page-head page-head-row">
         <div>
           <h2 id="mat-main-title" class="ph-title">Ucz się z fiszek</h2>
-          <p id="mat-main-sub" class="ph-sub">Wybierz zestaw — przeglądaj słówka i ćwicz w czterech trybach.</p>
+          <p id="mat-main-sub" class="ph-sub">Wybierz zestaw — przeglądaj słówka i ćwicz w kilku trybach.</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
           <input id="mat-search" class="fi" placeholder="Szukaj..." style="width:200px;font-size:13px" oninput="filterMat(this.value)">
@@ -9294,6 +9294,7 @@ function showTrybModePicker(){
   grid.appendChild(trybModeCard('write', ICO.keyboard, 'Wpisywanie', 'Wpisz tłumaczenie z pamięci', '#0f6e56', _known?'Polecane':''));
   grid.appendChild(trybModeCard('memorize', ICO.brain, 'Zapamiętywanie', 'Najpierw wybierasz, potem wpisujesz', '#7c5cbf'));
   }
+  try{ if(window.EylSeria && EylSeria.trybCan()) grid.appendChild(trybModeCard('seria', '<path d="M4 6h10M4 12h16M4 18h7"/><path d="m15 17 2 2 4-4"/>', 'Seria', 'Słowa z zestawu w jednej strukturze gramatycznej', '#A94C13')); }catch(e){}
   grid.appendChild(trybModeCard('listen', '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="14" width="5" height="7" rx="2"/><rect x="16.5" y="14" width="5" height="7" rx="2"/>', 'Ze słuchu', 'Słyszysz słowo i wybierasz znaczenie', '#1a2340'));
   picker.appendChild(grid);
 
@@ -9332,6 +9333,7 @@ function showTrybModePicker(){
   var firstChild = session.firstChild;
   if(firstChild) session.insertBefore(picker, firstChild);
   else session.appendChild(picker);
+  if(window.EylSeria && window._eylSeriaAuto) EylSeria.auto();   // „Następny zestaw" po Serii
 }
 
 
@@ -9361,6 +9363,8 @@ function trybToggleDirection(){
 }
 
 function startTrybMode(mode){
+  // Seria ma własny ekran nad sesją: po zamknięciu wracasz dokładnie tu, gdzie byłeś.
+  if(mode==='seria'){ if(window.EylSeria) EylSeria.tryb(); return; }
   _trybMode = mode;
   // „Ze słuchu" zawsze pyta o znaczenie obcego słowa; po wyjściu wraca wybrany kierunek.
   if(mode==='listen'){ if(!window._trybDirBack) window._trybDirBack=_trybCardDirection; _trybCardDirection='foreign'; }
@@ -20637,7 +20641,7 @@ async function lexInit(){
     var tabs=document.querySelector('#page-community .mat-tabs'); if(tabs) tabs.style.display='';
     var srch=document.getElementById('mat-search'); if(srch) srch.style.display='';
     var title=document.getElementById('mat-main-title'); if(title) title.textContent='Ucz się z fiszek';
-    var sub=document.getElementById('mat-main-sub'); if(sub) sub.textContent='Wybierz zestaw — przeglądaj słówka i ćwicz w czterech trybach.';
+    var sub=document.getElementById('mat-main-sub'); if(sub) sub.textContent='Wybierz zestaw — przeglądaj słówka i ćwicz w kilku trybach.';
     if(typeof switchMatTab==='function') switchMatTab('mine');
   }
 
@@ -20747,7 +20751,9 @@ if ('serviceWorker' in navigator) {
   }
   function segCounts(){ var e=0,u=0; resumeItems().forEach(function(it){ if(it.kind==='user') u++; else e++; }); return {eyelingo:e,user:u}; }
 
-  window.lexTrenerStart=function(kind,id,label,lang,level){
+  window.lexTrenerStart=function(kind,id,label,lang,level,go){
+    // Najpierw wybór: Seria (krótkie rundy) albo lekcja z Ailexem.
+    if(!go && window.EylSeria){ var a=[kind,id,label,lang,level,true]; EylSeria.trener(kind,id,label,lang||window._lexLang||'en',level,function(){ window.lexTrenerStart.apply(null,a); }); return; }
     try{
       window._lexLang=lang||window._lexLang||'en';
       window._lexSources=[{kind:kind,id:id,label:label,level:level||null,lang:window._lexLang}];
@@ -25859,6 +25865,8 @@ select::-ms-expand{display:none}
     else { p.appendChild(nav); p.appendChild(kb); }
   }
 
+  /* Następny zestaw z listy (dla ekranów otwartych nad wyborem trybu). */
+  window.eylNavNext=function(){ var i=window._trybIsReview?-1:idx(); return i>=0?(ctx.list[i+1]||null):null; };
   window.eylNavGo=async function(dir){
     if(busy || !active()) return;
     var i=idx(), t=ctx.list[i+dir]; if(!t) return;
@@ -26361,8 +26369,9 @@ input[type="search"]:focus,input[type="number"]:focus{
 </script>
 <script src="vendor/qrcode-generator.min.js" defer></script>
 <script src="tutor-mode.js?v=9" defer></script>
-<script src="tryb-ui.js?v=3" defer></script>
-<link rel="stylesheet" href="eyl-ux.css?v=2">
+<script src="eyl-seria.js?v=1" defer></script>
+<script src="tryb-ui.js?v=4" defer></script>
+<link rel="stylesheet" href="eyl-ux.css?v=3">
 <script src="eyl-ux.js?v=1" defer></script>
 <script src="eyl-daily.js?v=2" defer></script>
 <script src="community.js?v=2" defer></script>

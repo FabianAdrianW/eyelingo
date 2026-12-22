@@ -19,7 +19,7 @@
  * ──────────────────────────────────────────────────────────────────────────
  */
 
-const CACHE = 'eyelingo-shell-v32';   // bump wersji => stary, zepsuty cache zostaje wyczyszczony
+const CACHE = 'eyelingo-shell-v33';   // bump wersji => stary, zepsuty cache zostaje wyczyszczony
 
 // Pliki shellu (ścieżki względne — działają też pod /repo/ na GitHub Pages)
 const SHELL = [
@@ -36,6 +36,8 @@ const SHELL = [
   './eyl-safe.js',
   './eyl-oauth.js',
   './eyl-daily-m.js',
+  './eyl-seria.js',
+  './data/grammar/seria-recipes.json',
   './i18n/en.json',
   './community.js'
 ];

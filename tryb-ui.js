@@ -9,7 +9,7 @@
    „Zmień tryb” zastąpiony zakładkami trybów (aktywny tryb zawsze widoczny). */
 (function(){
   'use strict';
-  var MODES=[['flip','Przeglądanie'],['mc','Multiwybór'],['write','Wpisywanie'],['memorize','Zapamiętywanie'],['listen','Ze słuchu']];
+  var MODES=[['flip','Przeglądanie'],['mc','Multiwybór'],['write','Wpisywanie'],['memorize','Zapamiętywanie'],['seria','Seria'],['listen','Ze słuchu']];
   var REV_MODES=[['write','Wpisywanie'],['mc','Multiwybór'],['memorize','Zapamiętywanie'],['flip','Odwracanie'],['listen','Ze słuchu']];
   var CODE={en:'EN',es:'ES',de:'DE',fr:'FR',it:'IT',nl:'NL',pt:'PT',no:'NO',ru:'RU',uk:'UK',ar:'AR',jp:'JA',zh:'ZH',ko:'KO',pl:'PL'};
   function $(id){ return document.getElementById(id); }
@@ -122,11 +122,13 @@
     var old=$('ty-bar'); if(old) old.remove();
     var bar=document.createElement('div'); bar.id='ty-bar'; bar.className='ty-bar';
     var seg=document.createElement('div'); seg.className='ty-seg'; seg.setAttribute('role','tablist'); seg.setAttribute('aria-label','Tryb nauki');
-    var list=window._trybIsReview?REV_MODES:MODES;
+    var seria=!!(window.EylSeria && EylSeria.trybCan());
+    var list=(window._trybIsReview?REV_MODES:MODES).filter(function(m){ return m[0]!=='seria' || seria; });
     seg.innerHTML=list.map(function(m){ return '<button type="button" role="tab" data-m="'+m[0]+'" aria-pressed="'+(m[0]===_trybMode?'true':'false')+'">'+m[1]+'</button>'; }).join('');
     seg.addEventListener('click',function(ev){
       var b=ev.target.closest('button[data-m]'); if(!b) return;
       var m=b.getAttribute('data-m'); if(m===_trybMode) return;
+      if(m==='seria'){ window.startTrybMode(m); return; }   // osobny ekran nad sesją, karta pod spodem zostaje
       try{ if(window.speechSynthesis) window.speechSynthesis.cancel(); }catch(e){}
       ['tryb-flip-controls','tryb-mc-options','tryb-flip-nav'].forEach(function(id){ var el=$(id); if(el) el.remove(); });
       try{ var fl=$('tryb-card-flipper'); if(fl) fl.classList.remove('flipped'); }catch(e){}
@@ -186,8 +188,8 @@
     order();
   }
 
-  function afterStart(){
-    var s=$('tryb-session'); if(!s) return;
+  function afterStart(mode){
+    var s=$('tryb-session'); if(!s || mode==='seria') return;
     ['tryb-back-to-modes','tryb-choose-set'].forEach(function(id){ var el=$(id); if(el) el.remove(); });
     var pr=$('tryb-progress-wrap'); if(pr) pr.style.display='';
     topBar(s); modeBar(s); order();

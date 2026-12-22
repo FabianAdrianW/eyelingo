@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=DM+Sans:wght@500;600&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="i18n.js?v=19"></script>
+<script src="i18n.js?v=20"></script>
 <script src="eyl-settle.js?v=4"></script>
 <script src="eyl-safe.js?v=1"></script>
 <style>
@@ -688,6 +688,9 @@ if(document.readyState!=='loading')eylInitSpinners();else document.addEventListe
           <div class="action primary" id="act-browse" onclick="stOpen()">
             <div class="ic orange"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg></div>
             <div class="body"><div class="t">Ucz się</div><div class="d">Zacznij tutaj — wybierz jeden z 5 trybów</div></div></div>
+          <div class="action" id="act-seria" style="display:none" onclick="EylSeria.pwa()">
+            <div class="ic navy"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M4 12h16M4 18h7"/><path d="m15 17 2 2 4-4"/></svg></div>
+            <div class="body"><div class="t">Seria</div><div class="d">Te słowa w jednej strukturze gramatycznej, kilka minut</div></div></div>
           <div class="action" id="act-lex" onclick="lexStart()">
             <div class="ic navy"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12.5V17c0 1 2.5 2.2 6 2.2s6-1.2 6-2.2v-4.5"/></svg></div>
             <div class="body"><div class="t">Ucz się z Ailexem</div><div class="d">Ailex utrwala te słowa — wydobywasz je z pamięci</div></div></div>
@@ -1362,7 +1365,11 @@ async function renderSetStatus(){
 function setPrimaryAction(a){
   var b=document.getElementById('act-browse'), l=document.getElementById('act-lex');
   if(!b||!l) return;
-  var lead = (!a || !a.total || !a.touched) ? 'browse' : (a.pct>=90 ? 'none' : 'lex');
+  var sr=document.getElementById('act-seria');
+  try{ if(window.EylSeria) EylSeria.pwaRow(); }catch(e){}
+  if(sr && sr.style.display==='none') sr=null;          // język bez gramatyki albo wersja angielska: prowadzi Ailex
+  var lead = (!a || !a.total || !a.touched) ? 'browse' : (a.pct>=90 ? 'none' : (sr?'seria':'lex'));
+  if(sr){ sr.classList.toggle('primary', lead==='seria'); var si=sr.querySelector('.ic'); if(si) si.className='ic '+(lead==='seria'?'orange':'navy'); }
   b.classList.toggle('primary', lead==='browse');
   l.classList.toggle('primary', lead==='lex');
   var bi=b.querySelector('.ic'), li=l.querySelector('.ic');
@@ -1370,7 +1377,7 @@ function setPrimaryAction(a){
   if(li) li.className='ic '+(lead==='lex'?'orange':'navy');
   var bd=b.querySelector('.d');
   if(bd) bd.textContent = (lead==='browse')
-    ? 'Zacznij tutaj — wybierz jeden z 5 trybów'
+    ? 'Zacznij tutaj — wybierz jeden z '+(sr?6:5)+' trybów'
     : 'Przeglądanie, multiwybór, wpisywanie, zapamiętywanie';
   var note=document.getElementById('set-lead-note');
   if(note) note.textContent = (lead==='none')
@@ -9146,6 +9153,7 @@ window.eylPagedFetch = async function(makeQuery, opts){
     check:'<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
     keyboard:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h0M10 10h0M14 10h0M18 10h0M6 14h0M18 14h0M10 14h4"/>',
     brain:'<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 0 0 12 21a4 4 0 0 0 7.967-3.517 4 4 0 0 0 .556-6.588 4 4 0 0 0-2.526-5.77A3 3 0 1 0 12 5"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>',
+    seria:'<path d="M4 6h10M4 12h16M4 18h7"/><path d="m15 17 2 2 4-4"/>',
     ear:'<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="14" width="5" height="7" rx="2"/><rect x="16.5" y="14" width="5" height="7" rx="2"/>',
     spk:'<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7"/>'
   };
@@ -9154,8 +9162,10 @@ window.eylPagedFetch = async function(makeQuery, opts){
     {id:'mc',       t:'Multiwybór',     d:'Wybierz spośród 4 odpowiedzi',        c:'#A94C13', i:IC.check},
     {id:'write',    t:'Wpisywanie',     d:'Aktywne przypominanie z pamięci',     c:'#0f6e56', i:IC.keyboard},
     {id:'memorize', t:'Zapamiętywanie', d:'Multiwybór, potem wpisywanie',        c:'#7c5cbf', i:IC.brain},
+    {id:'seria',    t:'Seria',          d:'Słowa w jednej strukturze gramatycznej', c:'#A94C13', i:IC.seria},
     {id:'listen',   t:'Ze słuchu',      d:'Słyszysz słowo i wybierasz znaczenie', c:'#1a2340', i:IC.ear}
   ];
+  function seriaOk(){ return !S.ext && !!window.EylSeria && EylSeria.pwaCan(); }
   var NAME={flip:'Przeglądanie',mc:'Multiwybór',write:'Wpisywanie',memorize:'Zapamiętywanie',listen:'Ze słuchu'};
   var BATCH=5;
   var S={cards:[],order:[],mode:null,i:0,done:0,total:0,ok:0,phase:'mc',batch:0,pos:0,answered:false,q:null};
@@ -9223,16 +9233,18 @@ window.eylPagedFetch = async function(makeQuery, opts){
     var a={touched:0,pct:0}; try{ a=aggKeys(keysOf(S.cards)); }catch(x){}
     var rec=S.ext?'memorize':(!a.touched)?'flip':'write';                // nowy materiał → najpierw zobacz; znany → przypominaj
     $('st-body').innerHTML='<div class="st-hd"><div class="n">'+e((S.ext&&S.ext.name)||curSetName||'Zestaw')+'</div><div class="m">'+S.cards.length+' '+plF(S.cards.length)+' · wybierz tryb nauki</div></div>'
-      +'<div class="st-grid">'+MODES.filter(function(m){ return !(S.ext&&m.id==='flip'); }).map(function(m){
-        return '<button type="button" class="st-mode'+(m.id===rec?' rec':'')+(m.id==='listen'?' wide':'')+'" onclick="stStart(\''+m.id+'\')">'
+      +'<div class="st-grid">'+MODES.filter(function(m){ return !(S.ext&&m.id==='flip') && (m.id!=='seria'||seriaOk()); }).map(function(m){ var wd=(m.id==='listen'||m.id==='seria');
+        return '<button type="button" class="st-mode'+(m.id===rec?' rec':'')+(wd?' wide':'')+'" onclick="stStart(\''+m.id+'\')">'
           +(m.id===rec?'<span class="tag">'+(rec==='flip'?'Na start':'Polecane')+'</span>':'')
-          +'<span class="ic" style="background:'+rgba(m.c,.10)+'">'+svg(m.i,m.c,23)+'</span>'+(m.id==='listen'?'<span>':'')+'<span class="t">'+m.t+'</span><span class="d">'+m.d+'</span>'+(m.id==='listen'?'</span>':'')+'</button>';
+          +'<span class="ic" style="background:'+rgba(m.c,.10)+'">'+svg(m.i,m.c,23)+'</span>'+(wd?'<span>':'')+'<span class="t">'+m.t+'</span><span class="d">'+m.d+'</span>'+(wd?'</span>':'')+'</button>';
       }).join('')+'</div>'
       +'<div class="st-note">Przeglądanie to podgląd. Pozostałe tryby zapisują postęp do powtórek.</div>';
     try{ if(typeof track==='function') track('study_picker',{surface:'pwa'}); }catch(x){}
   }
 
+  window.stLoadCards=loadCards; window.stHasNext=function(){ return hasNextCat(); };
   window.stStart=function(mode){
+    if(mode==='seria'){ if(!window.EylSeria) return; var cs=S.cards; closeImm('imm-study'); EylSeria.pwa(cs.length?cs:null); return; }
     if(mode==='flip' && !S.ext){ closeImm('imm-study'); try{ openBrowse(); }catch(x){} return; }
     S.mode=mode; S.order=(S.ext&&S.ext.keep)?S.cards.slice():shuffle(S.cards); S.i=0; S.done=0; S.ok=0; S.phase='mc'; S.batch=0; S.pos=0;
     S.total=(mode==='memorize')?S.order.length*2:S.order.length;
@@ -9395,6 +9407,7 @@ window.eylPagedFetch = async function(makeQuery, opts){
 <script src="vendor/qrcode-generator.min.js" defer></script>
 <script src="tutor-mode.js?v=9" defer></script>
 <script src="community.js?v=2" defer></script>
+<script src="eyl-seria.js?v=1" defer></script>
 <script src="eyl-daily-m.js?v=1" defer></script>
 <style id="eyl-oauth-css">
 .eyl-oauth[hidden]{display:none!important}
