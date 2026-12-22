@@ -18,8 +18,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=DM+Sans:wght@500;600&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="i18n.js?v=17"></script>
+<script src="i18n.js?v=18"></script>
 <script src="eyl-settle.js?v=4"></script>
+<script src="eyl-safe.js?v=1"></script>
 <style>
   :root{--navy:#1a2340;--navy2:#0f1729;--orange:#c96a2a;--orange2:#e07830;--paper:#f8f7f4;--paper2:#f0eee9;--white:#fff;
     --dim:#5b6478;--dim2:#646c80;--line:#e7e3da;--line2:#d9d4c8;--success:#0F6E56;--error:#A32D2D;--r:14px;--r-sm:10px;
@@ -620,6 +621,7 @@ if(document.readyState!=='loading')eylInitSpinners();else document.addEventListe
     <div class="err" id="li-err"></div>
     <button class="btn btn-orange" id="li-btn" onclick="doAuth()">Zaloguj się</button>
     <div class="alt" id="li-reset"><a onclick="doReset()">Nie pamiętam hasła</a></div>
+    <div class="alt" id="li-resend" style="display:none"><a onclick="doResend()">Wyślij link aktywacyjny jeszcze raz</a></div>
     <div class="alt" id="li-alt">Nie masz konta? <a onclick="toggleAuthMode()">Załóż konto</a></div>
     <div style="font-size:11px;color:rgba(107,115,148,.9);margin-top:14px;line-height:1.5;text-align:center">Zakładając konto, akceptujesz <a href="https://www.eyelingo.app/regulamin.html" target="_blank" rel="noopener" style="color:#c96a2a;text-decoration:none">Regulamin</a> i <a href="https://www.eyelingo.app/prywatnosc.html" target="_blank" rel="noopener" style="color:#c96a2a;text-decoration:none">Politykę Prywatności</a>.</div>
   </div>
@@ -1026,6 +1028,18 @@ async function doReset(){
   }catch(e){ showLoginErr('Brak połączenia. Spróbuj ponownie.'); }
   if(a) a.textContent='Nie pamiętam hasła';
 }
+/* Mail aktywacyjny nie dotarł — w apce nie było żadnej drogi dalej (strona ją ma). */
+function showResend(on){ var e=document.getElementById('li-resend'); if(e) e.style.display=on?'block':'none'; }
+async function doResend(){
+  var email=(document.getElementById('li-email').value||'').trim();
+  if(!email){ showLoginErr('Wpisz e-mail, na który mamy wysłać link.'); return; }
+  showResend(false); showLoginErr('Wysyłamy link…');
+  try{
+    var r=await db.auth.resend({type:'signup',email:email,options:{emailRedirectTo:'https://www.eyelingo.app/'}});
+    if(r&&r.error) throw r.error;
+    showLoginErr('Link wysłany na '+email+'. Sprawdź też folder spam.');
+  }catch(e){ showLoginErr(eylAuthErrText(e,'resend')); showResend(true); }
+}
 async function doAuth(){
   var email=(document.getElementById('li-email').value||'').trim();
   var pass=document.getElementById('li-pass').value||'';
@@ -1037,7 +1051,7 @@ async function doAuth(){
     var res = authMode==='login'
       ? await db.auth.signInWithPassword({email,password:pass})
       : await db.auth.signUp({email,password:pass,options:{data:eylSignupMeta({username:name||email.split('@')[0]}),emailRedirectTo:'https://www.eyelingo.app/'}});
-    if(res.error){ showLoginErr(eylAuthErrText(res.error,authMode)); btn.disabled=false; btn.textContent=authMode==='login'?'Zaloguj się':'Załóż konto'; return; }
+    if(res.error){ showLoginErr(eylAuthErrText(res.error,authMode)); showResend(res.error.code==='email_not_confirmed'); btn.disabled=false; btn.textContent=authMode==='login'?'Zaloguj się':'Załóż konto'; return; }
     // Confirm-email ON: Supabase zaciemnia „już zarejestrowany" (user z pustym identities, bez błędu).
     if(authMode==='signup' && res.data && res.data.user && Array.isArray(res.data.user.identities) && res.data.user.identities.length===0){
       toggleAuthMode(); // → tryb logowania (UI); czyści komunikat, więc błąd ustawiamy po nim
@@ -1048,6 +1062,7 @@ async function doAuth(){
     if(!session){
       if(authMode==='signup') toggleAuthMode();
       showLoginErr('Konto założone. Kliknij link, który wysłaliśmy na '+email+', aby je aktywować, potem zaloguj się.');
+      showResend(true);
       btn.disabled=false; btn.textContent='Zaloguj się'; return;
     }
     /* user_signup zapisuje wyzwalacz w bazie (eyl_track_signup_trg) */
@@ -1163,17 +1178,21 @@ async function loadProg(){
   /* Fix 2026-10-18: supabase-js przy błędzie (wygasły token po wznowieniu PWA, brak sieci) NIE rzuca,
      tylko zwraca {error}. Dawniej to dawało pusty PROG → „0 / 49" i „nic do powtórki", choć web ma dane.
      Teraz: przy błędzie odświeżamy sesję i próbujemy ponownie; jeśli dalej błąd — zostaje poprzedni stan. */
+  try{ if(window.eylSafe) await eylSafe.flush(); }catch(e){}
   for(var attempt=0; attempt<2; attempt++){
     try{
       var NP={}, from=0, pg=1000, today=_usrsTodayLocal(), failed=false;
       while(true){
-        var r=await db.from('srs_progress').select('card_key,repetitions,interval_days,next_review,ease_factor').eq('user_id',UID).range(from,from+pg-1);
+        var r=await db.from('srs_progress').select('card_key,repetitions,interval_days,next_review,ease_factor').eq('user_id',UID).order('card_key',{ascending:true}).range(from,from+pg-1);
         if(!r || r.error){ failed=true; break; }
         var d=r.data||[];
         d.forEach(function(x){ if(!x.card_key) return; NP[x.card_key]={r:(x.repetitions||0),iv:(x.interval_days||0),due:(x.next_review&&x.next_review<=today),ef:(x.ease_factor!=null?x.ease_factor:2.5)}; });
         if(d.length<pg) break; from+=pg; if(from>20000) break;
       }
-      if(!failed){ PROG=NP; break; }
+      if(!failed){
+        try{ var _w=window.eylSafe?eylSafe.pending(UID):{}; Object.keys(_w).forEach(function(k){ var x=_w[k].row; NP[k]={r:x.repetitions||0,iv:x.interval_days||0,due:x.next_review<=today,ef:x.ease_factor!=null?x.ease_factor:2.5}; }); }catch(e){}
+        PROG=NP; break;
+      }
     }catch(e){}
     if(attempt===0){ try{ await db.auth.refreshSession(); }catch(e){} }
   }
@@ -4295,8 +4314,12 @@ async function _pwLiveCustomKeys(){
     var slang={}; sets.forEach(function(s){ slang[s.id]=_eylNormLang(s.lang); });
     var keys={}, langByKey={};
     for(var i=0;i<ids.length;i+=200){
-      var cr=await db.from('user_set_cards').select('set_id,word,translation').in('set_id',ids.slice(i,i+200));
-      if(cr&&cr.error) return null;               // błąd cząstkowy → przerwij, nie gub kart
+      var cr={data:[]};
+      for(var _c=0;_c<50;_c++){                   // >1000 własnych fiszek: reszta wypadała z powtórek jako „usunięta”
+        var _q=await db.from('user_set_cards').select('set_id,word,translation').in('set_id',ids.slice(i,i+200)).order('id',{ascending:true}).range(_c*1000,_c*1000+999);
+        if(!_q||_q.error) return null;            // błąd cząstkowy → przerwij, nie gub kart
+        cr.data=cr.data.concat(_q.data||[]); if((_q.data||[]).length<1000) break;
+      }
       ((cr&&cr.data)||[]).forEach(function(c){
         if(!c.word&&!c.translation) return;
         var ck=_usrsCK(c.word||'',c.translation||'');
@@ -4367,12 +4390,13 @@ async function _pwFetchDue(limit, strict){
   var today=_usrsTodayLocal();
   var cap=limit||5000;                     // pełny carryover — parytet z index.html (te same karty, ta sama liczba)
   try{
+    try{ if(window.eylSafe) await eylSafe.flush(); }catch(e){}
     var rows=[], _retried=false;
     for(var _from=0; _from<cap; _from+=1000){
       var _to=Math.min(_from+999, cap-1);
       var {data,error}=await db.from('srs_progress')
         .select('card_key,word,translation,lang,flashcard_id,ease_factor,repetitions,interval_days,next_review')
-        .eq('user_id',UID).lte('next_review',today).order('next_review',{ascending:true}).range(_from,_to);
+        .eq('user_id',UID).lte('next_review',today).order('next_review',{ascending:true}).order('card_key',{ascending:true}).range(_from,_to);
       if(error && !_retried){ _retried=true; try{ await db.auth.refreshSession(); }catch(e){} _from-=1000; continue; }
       if(error){ if(strict) throw error; break; }
       var _chunk=data||[];
@@ -7944,6 +7968,7 @@ window.eylPagedFetch = async function(makeQuery, opts){
         if(!still[k] && keys.indexOf(k)<0) keys.push(k);
       });
       if(!keys.length) return;
+      try{ if(window.eylSafe) eylSafe.drop(UID,keys); }catch(e){}
       var chain=Promise.resolve();
       for(var i=0;i<keys.length;i+=200){
         (function(part){
@@ -9282,7 +9307,7 @@ window.eylPagedFetch = async function(makeQuery, opts){
   async function record(card,q){
     if(!card||q==null) return;
     try{
-      var ck=_usrsCK(card.word||'',card.translation||''), p=(typeof PROG!=='undefined'&&PROG)?PROG[ck]:null;
+      var ck=_usrsCK(card.word||'',card.translation||''), p=window._tutorMode?((window.EylTutor&&EylTutor.prog(ck))||null):((typeof PROG!=='undefined'&&PROG)?PROG[ck]:null);
       var curS=p?{ease_factor:(p.ef!=null?p.ef:2.5),repetitions:p.r,interval_days:p.iv}:{};
       var ns=await srsUpsertCanon(card.word||'',card.translation||'',q,{card_key:ck,lang:(card.lang||curSetLangSrc||''),flashcard_id:(card.flashcard_id!=null?card.flashcard_id:null),cur:curS});
       if(ns && !window._tutorMode && typeof PROG!=='undefined') PROG[ck]={r:ns.repetitions,iv:ns.interval_days,due:false,ef:ns.ease_factor};
@@ -9343,7 +9368,7 @@ window.eylPagedFetch = async function(makeQuery, opts){
 </script>
 
 <script src="vendor/qrcode-generator.min.js" defer></script>
-<script src="tutor-mode.js?v=8" defer></script>
+<script src="tutor-mode.js?v=9" defer></script>
 <script src="community.js?v=2" defer></script>
 <style id="eyl-oauth-css">
 .eyl-oauth[hidden]{display:none!important}

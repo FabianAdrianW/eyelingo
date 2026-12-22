@@ -193,8 +193,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="i18n.js?v=17"></script>
+<script src="i18n.js?v=18"></script>
 <script src="eyl-settle.js?v=4"></script>
+<script src="eyl-safe.js?v=1"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -4918,7 +4919,7 @@ window.openCreateSet = function openCreateSet(){
     // Footer buttons
     var footer=document.createElement('div');
     footer.style.cssText='display:flex;gap:10px;justify-content:flex-end;position:sticky;bottom:0;background:var(--white);padding:12px 0 2px;border-top:.5px solid var(--border)';
-    footer.innerHTML='<button onclick="closeMatModal()" style="padding:10px 20px;border-radius:10px;border:1.5px solid var(--border2);background:transparent;cursor:pointer;font-family:DM Sans,sans-serif">Anuluj</button>';
+    footer.innerHTML='<button onclick="matModalAsk()" style="padding:10px 20px;border-radius:10px;border:1.5px solid var(--border2);background:transparent;cursor:pointer;font-family:DM Sans,sans-serif">Anuluj</button>';
     var saveBtn=document.createElement('button');
     saveBtn.className='btn btn-orange';
     saveBtn.textContent='Utwórz zestaw';
@@ -4963,7 +4964,30 @@ window.addNewSetRow = function addNewSetRow(focusWord){
   if(focusWord){ setTimeout(function(){ wInp.focus(); },50); }
 };
 
+/* Fiszka z jedną stroną nie znika po cichu: wskazujemy ją przed zapisem. */
+window._matHalfRow = function(sel){
+  var bad=null;
+  document.querySelectorAll(sel+' > div').forEach(function(r){ var i=r.querySelectorAll('input'); if(bad||!i[1]) return; var a=i[0].value.trim(), b=i[1].value.trim(); if(!!a!==!!b) bad=a?i[1]:i[0]; });
+  if(!bad) return false;
+  bad.scrollIntoView({block:'center'}); bad.focus(); showToast('Uzupełnij drugą stronę tej fiszki albo usuń wiersz.','error');
+  return true;
+};
+/* Zamknięcie okna z niezapisanymi fiszkami (klik w tło, ✕, Anuluj) pyta, zanim coś przepadnie. */
+window._matUnsaved = function(){
+  var m=document.getElementById('mat-modal'); if(!m||m.style.display==='none') return false;
+  if(document.getElementById('edit-set-rows')) return !!window._matDirty;
+  return Array.prototype.some.call(document.querySelectorAll('#new-set-rows input'),function(i){ return i.type!=='checkbox'&&i.type!=='file'&&i.value.trim(); });
+};
+window.matModalAsk = function(){
+  if(!_matUnsaved()){ closeMatModal(); return; }
+  confirmModal({title:'Zamknąć bez zapisywania?',message:'Wpisane fiszki przepadną.',confirmLabel:'Zamknij',danger:true,onConfirm:function(){ closeMatModal(); }});
+};
+window.addEventListener('beforeunload',function(e){ if(_matUnsaved()){ e.preventDefault(); e.returnValue=''; } });
+document.addEventListener('input',function(e){ if(e.target.closest&&e.target.closest('#mat-modal')) window._matDirty=true; });
+
 window.saveNewSet = async function saveNewSet(){
+  if(window._matSaving) return;                  // podwójny klik tworzył dwa zestawy
+  if(_matHalfRow('#new-set-rows')) return;
   var nameEl=document.getElementById('new-set-name');
   var name=(nameEl?nameEl.value:'').trim();
   if(!name){if(nameEl)nameEl.focus();return;}
@@ -4975,7 +4999,9 @@ window.saveNewSet = async function saveNewSet(){
     var t=(inputs[1]?inputs[1].value:'').trim();
     if(w&&t){ var _im=r._elImg||null; cards.push(_im&&_im.url?{word:w,translation:t,image_url:_im.url,image_attr:_im.attr||''}:{word:w,translation:t}); }
   });
-  if(!(await eylCardLimitOk(cards.length,0))) return;
+  if(!cards.length){ showToast('Dodaj co najmniej jedną fiszkę.','error'); return; }
+  window._matSaving=true;
+  if(!(await eylCardLimitOk(cards.length,0))){ window._matSaving=false; return; }
   try{
     var sess=(await db.auth.getSession()).data.session;
     if(!sess){typeof showToast!=='undefined'&&showToast('Zaloguj się','');return;}
@@ -4988,7 +5014,8 @@ window.saveNewSet = async function saveNewSet(){
     }
     var set=insRes.data, error=insRes.error;
     if(error||!set) throw error||new Error('Błąd');
-    if(cards.length) await db.from('user_set_cards').insert(cards.map(function(c){return Object.assign({},c,{set_id:set.id});}));
+    var _cr=await db.from('user_set_cards').insert(cards.map(function(c){return Object.assign({},{image_url:null,image_attr:null},c,{set_id:set.id});}));
+    if(_cr.error){ try{ await db.from('user_sets').delete().eq('id',set.id); }catch(_e){} throw _cr.error; }   // bez pustych zestawów po nieudanym zapisie
     try{ if(typeof window.eylTutorSetCreated==='function') await window.eylTutorSetCreated(set.id); }catch(_te){}
     closeMatModal();
     typeof showToast!=='undefined'&&showToast('Zestaw "'+name+'" utworzony!','success');
@@ -5006,7 +5033,8 @@ window.saveNewSet = async function saveNewSet(){
       window._createSetTargetCollection = null;
     }
     if(window.loadMySets) loadMySets();
-  }catch(e){typeof showToast!=='undefined'&&showToast('Błąd: '+(e.message||e),'');}
+  }catch(e){ showToast('Nie udało się zapisać zestawu. Sprawdź internet i kliknij jeszcze raz, fiszki nadal tu są.','error'); console.warn('[zestaw]',e); }
+  finally{ window._matSaving=false; }
 };
 
 
@@ -5028,21 +5056,27 @@ window.openEditSet = async function openEditSet(id){
     +'<button onclick="window.addEditSetRow(\'\',\'\',true)" style="width:100%;padding:9px;border:1px dashed var(--border2);border-radius:10px;background:transparent;font-size:13px;color:var(--dim);cursor:pointer;font-family:DM Sans,sans-serif;margin-bottom:8px"><i class="ic-plus" aria-hidden="true"></i>Dodaj wiersz</button>'
     +'<div style="font-size:11px;color:var(--dim2);margin:0 0 14px">Użyj <kbd style="background:var(--paper);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:10px">TAB</kbd> &mdash; ostatni TAB dodaje nowy wiersz.</div>'
     +'<div style="display:flex;gap:10px;justify-content:flex-end;position:sticky;bottom:0;background:var(--white);padding:12px 0 2px;margin-top:8px;border-top:.5px solid var(--border)">'
-    +'<button onclick="closeMatModal()" style="padding:10px 20px;border-radius:10px;border:1.5px solid var(--border2);background:transparent;cursor:pointer;font-family:DM Sans,sans-serif">Anuluj</button>'
+    +'<button onclick="matModalAsk()" style="padding:10px 20px;border-radius:10px;border:1.5px solid var(--border2);background:transparent;cursor:pointer;font-family:DM Sans,sans-serif">Anuluj</button>'
     +'<button onclick="saveEditSet('+id+')" class="btn btn-orange">Zapisz zmiany</button>'
     +'</div>';
   modal.style.display='flex';
-  var cards=s.user_set_cards||[];
-  try{ var _fr=await db.from('user_set_cards').select('word,translation,image_url,image_attr').eq('set_id',id); if(_fr&&_fr.data) cards=_fr.data; }catch(e){}
-  window._editSetOrigCount=cards.length;
-  if(cards.length){ cards.forEach(function(c){ window.addEditSetRow(c.word||'', c.translation||'', false, (c.image_url?{url:c.image_url,attr:c.image_attr||''}:null)); }); }
+  var cards=[], _ferr=null;
+  for(var _p=0;_p<20;_p++){
+    var _fr=await db.from('user_set_cards').select('id,word,translation,image_url,image_attr').eq('set_id',id).order('id',{ascending:true}).range(_p*1000,_p*1000+999);
+    if(_fr.error||!_fr.data){ _ferr=_fr.error||true; break; }
+    cards=cards.concat(_fr.data); if(_fr.data.length<1000) break;
+  }
+  // Bez pewnej listy fiszek nie otwieramy edycji: zapis pustej listy skasowałby zestaw.
+  if(_ferr){ closeMatModal(); showToast('Nie udało się wczytać fiszek. Sprawdź internet i spróbuj ponownie.','error'); return; }
+  window._editSetOrigCount=cards.length; window._editSetOrig=cards; window._matDirty=false;
+  if(cards.length){ cards.forEach(function(c){ window.addEditSetRow(c.word||'', c.translation||'', false, (c.image_url?{url:c.image_url,attr:c.image_attr||''}:null), c.id); }); }
   else { window.addEditSetRow('','',false); window.addEditSetRow('','',false); window.addEditSetRow('','',false); }
 };
 
-window.addEditSetRow = function addEditSetRow(word, translation, focusWord, image){
+window.addEditSetRow = function addEditSetRow(word, translation, focusWord, image, cid){
   var container=document.getElementById('edit-set-rows');
   if(!container) return;
-  var row=document.createElement('div');
+  var row=document.createElement('div'); if(cid) row._cid=cid;
   row.style.cssText='display:grid;grid-template-columns:1fr 1fr 28px 28px;gap:6px;align-items:center';
   var wInp=document.createElement('input');
   wInp.className='fi'; wInp.placeholder='słowo'; wInp.style.fontSize='13px'; if(word) wInp.value=word;
@@ -5053,7 +5087,7 @@ window.addEditSetRow = function addEditSetRow(word, translation, focusWord, imag
   del.textContent='\u00d7'; del.title='Usuń wiersz';
   del.onmouseover=function(){ this.style.color='#c0392b'; };
   del.onmouseout=function(){ this.style.color='var(--dim2)'; };
-  del.onclick=function(){ row.remove(); };
+  del.onclick=function(){ row.remove(); window._matDirty=true; };
   tInp.addEventListener('keydown',function(e){
     if(e.key==='Tab'&&!e.shiftKey){
       e.preventDefault();
@@ -5072,34 +5106,74 @@ window.addEditSetRow = function addEditSetRow(word, translation, focusWord, imag
 };
 
 window.saveEditSet = async function saveEditSet(id){
+  if(window._matSaving) return;
   var nameEl=document.getElementById('edit-set-name');
-  var name=(nameEl?nameEl.value:'').trim(); if(!name) return;
+  var name=(nameEl?nameEl.value:'').trim(); if(!name){ if(nameEl) nameEl.focus(); showToast('Podaj nazwę zestawu.','error'); return; }
+  if(_matHalfRow('#edit-set-rows')) return;
   var cards=[];
   document.querySelectorAll('#edit-set-rows > div').forEach(function(r){
     var inps=r.querySelectorAll('input');
     var w=(inps[0]?inps[0].value:'').trim();
     var tr=(inps[1]?inps[1].value:'').trim();
-    if(w&&tr){ var _im=r._elImg||null; cards.push(_im&&_im.url?{word:w,translation:tr,set_id:id,image_url:_im.url,image_attr:_im.attr||''}:{word:w,translation:tr,set_id:id}); }
+    if(w&&tr){ var _im=r._elImg||null; cards.push({cid:r._cid||null,c:{word:w,translation:tr,set_id:id,image_url:(_im&&_im.url)||null,image_attr:(_im&&_im.url)?(_im.attr||''):null}}); }
   });
-  if(!(await eylCardLimitOk(cards.length, window._editSetOrigCount||0))) return;
+  window._matSaving=true;
+  if(!(await eylCardLimitOk(cards.length, window._editSetOrigCount||0))){ window._matSaving=false; return; }
   try{
-    await db.from('user_sets').update({name}).eq('id',id);
-    await db.from('user_set_cards').delete().eq('set_id',id);
-    if(cards.length) await db.from('user_set_cards').insert(cards);
+    /* Dawniej: skasuj wszystkie fiszki, potem wstaw od nowa, bez sprawdzania błędów — zerwane połączenie
+       w połowie zostawiało pusty zestaw. Teraz: zmień zmienione, dopisz nowe, a kasowanie na samym końcu. */
+    var chk=function(r){ if(r&&r.error) throw r.error; };
+    var orig={}, keep={}, fresh=[], upd=[], moved=[];
+    (window._editSetOrig||[]).forEach(function(o){ orig[o.id]=o; });
+    cards.forEach(function(x){
+      var o=x.cid&&orig[x.cid]; if(!o){ fresh.push(x.c); return; } keep[x.cid]=1;
+      if((o.word||'')!==x.c.word||(o.translation||'')!==x.c.translation||(o.image_url||null)!==x.c.image_url){
+        upd.push(x);
+        if(((o.word||'')===x.c.word)!==((o.translation||'')===x.c.translation)) moved.push([o,x.c]);   // poprawka jednej strony = to samo słowo
+      }
+    });
+    chk(await db.from('user_sets').update({name}).eq('id',id));
+    for(var i=0;i<upd.length;i+=8) (await Promise.all(upd.slice(i,i+8).map(function(x){ return db.from('user_set_cards').update({word:x.c.word,translation:x.c.translation,image_url:x.c.image_url,image_attr:x.c.image_attr}).eq('id',x.cid); }))).forEach(chk);
+    if(fresh.length) chk(await db.from('user_set_cards').insert(fresh));
+    fresh=[]; var gone=Object.keys(orig).filter(function(k){ return !keep[k]; });
+    for(var g=0;g<gone.length;g+=100) chk(await db.from('user_set_cards').delete().in('id',gone.slice(g,g+100)));
+    try{ await _matMoveProgress(moved); }catch(e){}
+    try{ await purgeDeletedSetReviews(moved.map(function(m){ return m[0]; }).concat(gone.map(function(k){ return orig[k]; }))); }catch(e){}
     closeMatModal();
     typeof showToast!=='undefined'&&showToast('Zapisano!','success');
     if(window.loadMySets) loadMySets();
     if(typeof strefaRefreshCurrent==='function') strefaRefreshCurrent();
-  }catch(e){typeof showToast!=='undefined'&&showToast('Błąd: '+(e.message||e),'');}
+  }catch(e){ console.warn('[zestaw]',e);
+    closeMatModal(); showToast('Nie udało się zapisać wszystkich zmian. Żadna wcześniejsza fiszka nie zginęła. Otwórz zestaw i spróbuj ponownie.','error');
+    if(window.loadMySets) loadMySets(); }
+  finally{ window._matSaving=false; }
 };
+/* Poprawiona literówka nie zeruje nauki: postęp przechodzi na nowy zapis słowa. */
+async function _matMoveProgress(moved){
+  if(!moved.length) return; var uid=await _usrsUid(); if(!uid) return;
+  var by={}; moved.forEach(function(m){ by[_usrsCK(m[0].word,m[0].translation)]=m[1]; });
+  var ks=Object.keys(by), store=_usrsLoad(uid);
+  for(var i=0;i<ks.length;i+=100){
+    var nk={}; ks.slice(i,i+100).forEach(function(k){ nk[_usrsCK(by[k].word,by[k].translation)]=1; });
+    var r=await db.from('srs_progress').select('card_key,lang,ease_factor,repetitions,interval_days,next_review').eq('user_id',uid).is('flashcard_id',null).in('card_key',ks.slice(i,i+100));
+    var h=await db.from('srs_progress').select('card_key').eq('user_id',uid).in('card_key',Object.keys(nk));
+    if(r.error||h.error) return;
+    var has={}; (h.data||[]).forEach(function(x){ has[x.card_key]=1; });
+    var rows=(r.data||[]).map(function(x){ var c=by[x.card_key]; if(!c) return null; var k=_usrsCK(c.word,c.translation);
+      return has[k]?null:{user_id:uid,card_key:k,word:c.word,translation:c.translation,lang:x.lang,source:'custom',flashcard_id:null,ease_factor:x.ease_factor,repetitions:x.repetitions,interval_days:x.interval_days,next_review:x.next_review}; }).filter(Boolean);
+    if(rows.length){ var w=await db.from('srs_progress').upsert(rows,{onConflict:'user_id,card_key'}); if(w.error) return;
+      rows.forEach(function(x){ store[x.card_key]={ef:x.ease_factor,interval:x.interval_days,reps:x.repetitions,due:x.next_review,word:x.word,translation:x.translation,fc:null,lang:x.lang,ts:Date.now()}; }); }
+  }
+  _usrsSaveAll(uid,store);
+}
 
 window.deleteSet = async function deleteSet(id){
   try{
     // Zbierz słowa zestawu PRZED usunięciem — do sprzątnięcia powtórek (srs_progress) i „ostatnio przeglądane".
     var delCards=[];
     try{ var {data:dc}=await db.from('user_set_cards').select('word,translation').eq('set_id',id); delCards=dc||[]; }catch(e){}
-    await db.from('user_set_cards').delete().eq('set_id',id);
-    await db.from('user_sets').delete().eq('id',id);
+    var _dr=await db.from('user_sets').delete().eq('id',id);        // fiszki kasuje baza (cascade) — całość albo nic
+    if(_dr.error) throw _dr.error;
     closeMatModal();
     _matSets=_matSets.filter(function(s){return s.id!==id;});
     (_collections||[]).forEach(function(c){ c.sets=(c.sets||[]).filter(function(x){return x.id!==id;}); });
@@ -5131,13 +5205,15 @@ async function purgeDeletedSetReviews(delCards){
   if(!uid) return;
   var stillIn={};
   try{
-    var {data}=await db.from('user_sets').select('user_set_cards(word,translation)').eq('user_id',uid);
+    var {data,error}=await db.from('user_sets').select('user_set_cards(word,translation)').eq('user_id',uid);
+    if(error||!data) return;                     // nie wiadomo, co zostało — nie kasujemy niczyjego postępu
     (data||[]).forEach(function(s){ (s.user_set_cards||[]).forEach(function(c){ stillIn[_usrsCK(c.word,c.translation)]=1; }); });
   }catch(e){}
   var keys=[];
   delCards.forEach(function(c){ var k=_usrsCK(c.word,c.translation); if(!stillIn[k] && keys.indexOf(k)<0) keys.push(k); });
   if(!keys.length) return;
-  try{ await db.from('srs_progress').delete().eq('user_id',uid).is('flashcard_id',null).in('card_key',keys); }catch(e){}
+  try{ if(window.eylSafe) eylSafe.drop(uid,keys); }catch(e){}
+  for(var _i=0;_i<keys.length;_i+=100){ try{ await db.from('srs_progress').delete().eq('user_id',uid).is('flashcard_id',null).in('card_key',keys.slice(_i,_i+100)); }catch(e){} }
   try{ var store=_usrsLoad(uid); keys.forEach(function(k){ delete store[k]; }); _usrsSaveAll(uid,store); }catch(e){}
   try{ _usrsLiveKeysCache={uid:null,keys:null,ts:0}; }catch(e){}
 }
@@ -5186,11 +5262,12 @@ window.addSetToMine = async function addSetToMine(id){
     if(!sess){typeof showToast!=='undefined'&&showToast('Zaloguj się','');return;}
     var s=_matSets.find(function(x){return x.id===id;});
     if(!s) return;
-    var {data:newSet}=await db.from('user_sets').insert({name:s.name,user_id:sess.user.id,is_public:false}).select().single();
-    if(newSet){
-      var cards=(s.user_set_cards||[]).map(function(c){return{word:c.word,translation:c.translation,set_id:newSet.id};});
-      if(cards.length) await db.from('user_set_cards').insert(cards);
-    }
+    var _src=await db.from('user_set_cards').select('word,translation,image_url,image_attr').eq('set_id',id).order('id',{ascending:true});
+    if(_src.error) throw _src.error;
+    var _cp={name:s.name,user_id:sess.user.id,is_public:false}; if(s.lang) _cp.lang=s.lang;      // bez języka lektor czytał zestaw po angielsku
+    var _nr=await db.from('user_sets').insert(_cp).select().single(); if(_nr.error||!_nr.data) throw _nr.error||new Error('zapis');
+    var cards=(_src.data||[]).map(function(c){return{word:c.word,translation:c.translation,image_url:c.image_url||null,image_attr:c.image_attr||null,set_id:_nr.data.id};});
+    if(cards.length){ var _ci=await db.from('user_set_cards').insert(cards); if(_ci.error){ await db.from('user_sets').delete().eq('id',_nr.data.id); throw _ci.error; } }
     closeMatModal();
     typeof showToast!=='undefined'&&showToast('Dodano do Twoich zestawów!','success');
   }catch(e){typeof showToast!=='undefined'&&showToast('Błąd: '+(e.message||e),'');}
@@ -5608,9 +5685,9 @@ window.matSetLangApply=async function(setId, code){
 </div>
 
 <!-- Modal zestawu -->
-<div id="mat-modal" class="modal-overlay" onclick="if(event.target===this)closeMatModal()" style="display:none">
+<div id="mat-modal" class="modal-overlay" onclick="if(event.target===this)matModalAsk()" style="display:none">
   <div class="modal-box" style="max-width:600px;width:100%;display:flex;flex-direction:column;max-height:90vh;overflow:hidden">
-    <button class="modal-close" onclick="closeMatModal()">✕</button>
+    <button class="modal-close" onclick="matModalAsk()">✕</button>
     <h2 id="mat-modal-title" style="margin-bottom:16px"></h2>
     <div id="mat-modal-body" style="flex:1;min-height:0;overflow-y:auto"></div>
   </div>
@@ -8974,14 +9051,21 @@ async function usrsRecord(card,newSRS){
 async function usrsSync(){
   try{
     var uid=await _usrsUid(); if(!uid) return;
-    var {data}=await db.from('srs_progress')
-      .select('card_key,word,translation,lang,flashcard_id,ease_factor,repetitions,interval_days,next_review,updated_at')
-      .eq('user_id',uid).limit(5000);
-    if(!data) return;
+    try{ if(window.eylSafe) await eylSafe.flush(); }catch(e){}      // najpierw odpowiedzi, które nie doszły
+    // PostgREST oddaje najwyżej 1000 wierszy na zapytanie — bez stron konto z >1000 słów traciło resztę postępu w cache.
+    var data=[];
+    for(var _p=0;_p<50;_p++){
+      var _r=await db.from('srs_progress')
+        .select('card_key,word,translation,lang,flashcard_id,ease_factor,repetitions,interval_days,next_review,updated_at')
+        .eq('user_id',uid).order('card_key',{ascending:true}).range(_p*1000,_p*1000+999);
+      if(_r.error||!_r.data) return;                                // błąd w połowie → zostaje dotychczasowy cache
+      data=data.concat(_r.data); if(_r.data.length<1000) break;
+    }
     var store={};
     data.forEach(function(r){
       store[r.card_key]={ef:r.ease_factor,interval:r.interval_days,reps:r.repetitions,due:r.next_review,word:r.word||'',translation:r.translation||'',fc:(r.flashcard_id!=null?r.flashcard_id:null),lang:r.lang||'',ts:r.updated_at?Date.parse(r.updated_at):Date.now()};
     });
+    try{ if(window.eylSafe) eylSafe.overlay(uid,store); }catch(e){}
     _usrsSaveAll(uid,store);
   }catch(e){ /* offline — zostaje cache */ }
 }
@@ -9028,8 +9112,12 @@ async function _usrsLiveCustomKeys(uid){
     var slang={}; sets.forEach(function(s){ slang[s.id]=_eylNormLang(s.lang); });
     var keys={}, langByKey={};
     for(var i=0;i<ids.length;i+=200){
-      var cr=await db.from('user_set_cards').select('set_id,word,translation').in('set_id',ids.slice(i,i+200));
-      if(cr&&cr.error) return null;
+      var cr={data:[]};
+      for(var _c=0;_c<50;_c++){                       // >1000 własnych fiszek: reszta wypadała z powtórek jako „usunięta”
+        var _q=await db.from('user_set_cards').select('set_id,word,translation').in('set_id',ids.slice(i,i+200)).order('id',{ascending:true}).range(_c*1000,_c*1000+999);
+        if(!_q||_q.error) return null;
+        cr.data=cr.data.concat(_q.data||[]); if((_q.data||[]).length<1000) break;
+      }
       ((cr&&cr.data)||[]).forEach(function(c){
         if(!c.word&&!c.translation) return;
         var ck=_usrsCK(c.word||'',c.translation||'');
@@ -9106,7 +9194,7 @@ async function usrsDueList(limit){
       var _to=Math.min(_from+999, _cap-1);
       var _res=await db.from('srs_progress')
         .select('card_key,word,translation,lang,flashcard_id,ease_factor,repetitions,interval_days,next_review')
-        .eq('user_id',uid).lte('next_review',today).order('next_review',{ascending:true}).range(_from,_to);
+        .eq('user_id',uid).lte('next_review',today).order('next_review',{ascending:true}).order('card_key',{ascending:true}).range(_from,_to);
       if(_res&&_res.error){ if(_from===0) rows=null; break; }
       var _chunk=(_res&&_res.data)||[];
       rows=rows.concat(_chunk);
@@ -9281,7 +9369,7 @@ function showTrybModePicker(){
   srsLabel.appendChild(srsCheck); srsLabel.appendChild(srsText);
   dirRow.appendChild(srsSep); dirRow.appendChild(srsLabel);
   picker.appendChild(dirRow);
-  try{ if(!window._trybIsReview && typeof eylSetActions==='function'){ var _sa=eylSetActions(_trybSetCards||_trybCards); if(_sa) picker.appendChild(_sa); } }catch(e){}
+  try{ if(!window._trybIsReview && !window._tutorMode && typeof eylSetActions==='function'){ var _sa=eylSetActions(_trybSetCards||_trybCards); if(_sa) picker.appendChild(_sa); } }catch(e){}
 
   // Insert at top of session
   var firstChild = session.firstChild;
@@ -19950,7 +20038,7 @@ async function lexInit(){
      +'<div style="display:flex;align-items:center;gap:9px;margin-top:14px;padding:11px 13px;border:1px solid var(--border2);border-radius:11px;background:var(--paper)">'+'<input id="ai-set-images" type="checkbox" '+((window._elImgEnabled!==false)?'checked':'')+' style="width:17px;height:17px;accent-color:var(--orange);cursor:pointer;flex-shrink:0" onchange="_aiImgToggle(this.checked)">'+'<label for="ai-set-images" style="font-size:13px;color:var(--navy);cursor:pointer;line-height:1.4">Dodaj zdj\u0119cia do fiszek <span style="color:var(--dim2)">\u2014 tylko dla s\u0142\u00f3w konkretnych (Pexels)</span></label>'+'</div>'
      +'<div id="ai-gen-msg" style="font-size:12px;color:var(--dim2);min-height:16px;margin-top:10px"></div>'
      +'<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px">'
-       +'<button onclick="closeMatModal()" style="padding:10px 20px;border-radius:10px;border:1.5px solid var(--border2);background:transparent;cursor:pointer;font-family:DM Sans,sans-serif">Anuluj</button>'
+       +'<button onclick="matModalAsk()" style="padding:10px 20px;border-radius:10px;border:1.5px solid var(--border2);background:transparent;cursor:pointer;font-family:DM Sans,sans-serif">Anuluj</button>'
        +'<button id="ai-gen-btn" class="btn btn-navy" onclick="aiGenerateSetPreview()">Generuj zestaw</button>'
      +'</div>';
     modal.style.display='flex';
@@ -22400,7 +22488,7 @@ button.ms-flag:hover{outline:2px solid var(--orange);outline-offset:2px;border-r
      +'</div>'
      +'<div id="ai-gen-msg" style="font-size:12px;color:var(--dim2);min-height:16px;margin-top:10px"></div>'
      +'<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px">'
-       +'<button onclick="closeMatModal()" style="padding:10px 20px;border-radius:10px;border:1.5px solid var(--border2);background:transparent;cursor:pointer;font-family:DM Sans,sans-serif">Anuluj</button>'
+       +'<button onclick="matModalAsk()" style="padding:10px 20px;border-radius:10px;border:1.5px solid var(--border2);background:transparent;cursor:pointer;font-family:DM Sans,sans-serif">Anuluj</button>'
        +'<button id="ai-gen-btn" class="btn btn-navy" onclick="aiGenerateSetPreview()">Generuj zestaw</button>'
      +'</div>';
     modal.style.display='flex';
@@ -24012,6 +24100,7 @@ button.ms-flag:hover{outline:2px solid var(--orange);outline-offset:2px;border-r
     // 2) chmura — nie blokuje interfejsu
     try{
       if(uid && typeof db!=='undefined'){
+        try{ if(window.eylSafe) eylSafe.drop(uid,key); }catch(_e){}
         db.from('srs_progress').delete().eq('user_id',uid).eq('card_key',key)
           .then(function(r){ if(r&&r.error) console.warn('[srs] usuniecie nieudane:', r.error.message); },
                 function(e){ console.warn('[srs] usuniecie nieudane:', e&&e.message); });
@@ -24033,7 +24122,7 @@ button.ms-flag:hover{outline:2px solid var(--orange);outline-offset:2px;border-r
       var host=document.getElementById('tryb-session'); if(!host) return;
       var old=document.getElementById(ID); if(old&&old.parentNode) old.parentNode.removeChild(old);
       // Tylko w Powtórkach — w zwykłej nauce zestawu usuwanie nie ma sensu.
-      if(window._trybSource!=='strefa') return;
+      if(window._trybSource!=='strefa' || window._tutorMode) return;   // na lekcji z uczniem: to nie są powtórki nauczyciela
       var bar=document.createElement('div');
       bar.id=ID;
       bar.style.cssText='display:flex;justify-content:flex-end;margin:0 0 10px';
@@ -26036,7 +26125,7 @@ select::-ms-expand{display:none}
     });
   };
   window.eylNote=function(text, ok){
-    try{ if(typeof eylAuthToast==='function'){ eylAuthToast(text, !!ok); return; } }catch(e){}
+    try{ if(typeof eylAuthToast==='function'){ if(window.eylSafe){ eylSafe.toast(text, ok===true?'success':ok===false?'error':''); return; } eylAuthToast(text, !!ok); return; } }catch(e){}
     try{ if(typeof showToast==='function'){ showToast(text, ok?'success':''); return; } }catch(e){}
   };
   /* AUDIO-1/4: język z pisma, gdy nie ma go w danych. Łacinka → '' (nie zgadujemy). */
@@ -26314,7 +26403,7 @@ input[type="search"]:focus,input[type="number"]:focus{
 })();
 </script>
 <script src="vendor/qrcode-generator.min.js" defer></script>
-<script src="tutor-mode.js?v=8" defer></script>
+<script src="tutor-mode.js?v=9" defer></script>
 <script src="tryb-ui.js?v=3" defer></script>
 <link rel="stylesheet" href="eyl-ux.css?v=2">
 <script src="eyl-ux.js?v=1" defer></script>

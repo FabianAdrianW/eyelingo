@@ -1,0 +1,68 @@
+// Test bazy trybu nauczyciela v3 (karty uczniów) na lokalnym Postgresie w pamięci (PGlite) — nie dotyka produkcji.
+// cd /tmp && npm i @electric-sql/pglite && NODE_PATH=/tmp/node_modules node <repo>/tests/tutor-cards.test.cjs
+const { PGlite } = require('@electric-sql/pglite'); const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto');
+const fs = require('fs'), M = __dirname + '/../supabase/migrations/';
+const [T, S, X, F] = ['a', 'c', 'd', 'f'].map(x => '00000000-0000-0000-0000-00000000000' + x);
+let bad = 0; const t = (n, ok, e) => { console.log((ok ? 'PASS  ' : 'FAIL  ') + n + (ok ? '' : ' :: ' + JSON.stringify(e))); if (!ok) bad++; };
+(async () => {
+  const d = new PGlite({ extensions: { pgcrypto } });
+  await d.exec(`create schema extensions; create extension pgcrypto schema extensions; create schema auth; create table auth.users(id uuid primary key);
+   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+   create role authenticated nologin; create role anon nologin;
+   create table profiles(user_id uuid primary key references auth.users on delete cascade,is_premium boolean not null default false,premium_until timestamptz,username varchar);
+   create table user_sets(id serial primary key,user_id uuid not null references auth.users on delete cascade,name varchar not null,is_public boolean default false);
+   create table user_set_cards(id serial primary key,set_id int not null references user_sets on delete cascade,word varchar not null,translation varchar not null);
+   create table srs_progress(user_id uuid not null references auth.users on delete cascade,card_key text not null,word text not null default '',translation text not null default '',lang text not null default '',source text not null default 'custom',flashcard_id bigint,ease_factor numeric not null default 2.5,repetitions int not null default 0,interval_days int not null default 1,next_review date not null default current_date,created_at timestamptz default now(),updated_at timestamptz default now(),primary key(user_id,card_key));
+   alter table user_sets enable row level security; alter table user_set_cards enable row level security; alter table srs_progress enable row level security;
+   create policy a on user_sets for all using (auth.uid()=user_id); create policy b on user_set_cards for all using (set_id in (select id from user_sets where user_id=auth.uid())); create policy c on srs_progress for all using (auth.uid()=user_id);
+   grant usage on schema public,auth,extensions to authenticated,anon; alter default privileges in schema public grant all on tables to authenticated,anon; grant all on all tables in schema public to authenticated; grant usage on all sequences in schema public to authenticated;`);
+  await d.exec(fs.readFileSync(M + '20261021_tutor_mode.sql', 'utf8'));
+  await d.exec(`insert into auth.users values ('${T}'),('${S}'),('${X}'),('${F}'); insert into profiles values ('${T}',true,null,'Pani Ania'),('${S}',false,null,'Kasia'),('${X}',true,null,'Obcy'),('${F}',false,null,'Free');
+   insert into user_sets(user_id,name) values ('${T}','A'),('${T}','B'); insert into user_set_cards(set_id,word,translation) values (1,'dog','pies');`);
+  const as = async (u, q, p) => { await d.exec(`reset role; set request.jwt.claim.sub='${u}'; set role authenticated;`); try { return (await d.query(q, p)).rows; } catch (e) { return { err: e.message }; } finally { await d.exec('reset role'); } };
+  const one = async (u, q, p) => { const r = await as(u, q, p); return r.err ? r : r[0] && Object.values(r[0])[0]; };
+  // stare połączenie sprzed migracji ma przetrwać
+  const c0 = await one(T, 'select tutor_create_link_code()'); await one(X, 'select tutor_redeem_code($1)', [c0]);
+  await d.exec(fs.readFileSync(M + '20261222_tutor_student_cards.sql', 'utf8')); await d.exec(fs.readFileSync(M + '20261222_tutor_student_cards.sql', 'utf8'));
+  let L = await as(T, 'select * from tutor_list_students()'); t('stare połączenie przetrwało migrację (uruchomioną 2×)', L.length === 1 && L[0].connected, L);
+  t('FREE nie utworzy karty', /pro_required/.test((await one(F, "select tutor_create_student('x')")).err));
+  t('pusta nazwa odrzucona', /bad_label/.test((await one(T, "select tutor_create_student('  ')")).err));
+  const K = await one(T, "select tutor_create_student('Kasia K.')"); t('karta bez konta', /^[0-9a-f-]{36}$/.test(K), K);
+  t('przypisanie zestawu do karty', !(await as(T, 'insert into tutor_link_sets values ($1,1)', [K])).err);
+  const lp = await as(T, "insert into tutor_lesson_progress(link_id,card_key,word,translation,lang,repetitions,interval_days) values ($1,'dog|pies','dog','pies','en',2,3),($1,'cat|kot','cat','kot','en',1,1)", [K]); t('postęp z lekcji zapisany', !lp.err, lp);
+  t('postęp nauczyciela pusty', (await as(T, 'select * from srs_progress')).length === 0);
+  t('obcy nauczyciel nie widzi postępu', (await as(X, 'select * from tutor_lesson_progress')).length === 0);
+  t('obcy nauczyciel nie dopisze postępu', !!(await as(X, "insert into tutor_lesson_progress(link_id,card_key) values ($1,'x|y')", [K])).err);
+  t('nauczyciel nie podepnie cudzego konta przez API', /permission denied/.test((await as(T, 'update tutor_links set student_id=$1 where id=$2', [S, K])).err || ''));
+  t('nauczyciel zmieni przydomek', !(await as(T, "update tutor_links set label='Kasia' where id=$1", [K])).err);
+  const k1 = await one(T, 'select tutor_create_link_code($1)', [K]), k2 = await one(T, 'select tutor_create_link_code($1)', [K]);
+  L = (await as(T, 'select * from tutor_list_students()')).find(x => x.link_id === K); t('lista: kod, 2 słowa, bez konta', L.code === k2 && L.lesson_words === 2 && !L.connected, L);
+  t('obcy nie wystawi kodu na cudzą kartę', /not_found/.test((await one(X, 'select tutor_create_link_code($1)', [K])).err));
+  t('poprzedni kod nieważny', (await one(S, 'select tutor_preview_code($1)', [k1])).error === 'invalid_code');
+  t('własny kod', (await one(T, 'select tutor_preview_code($1)', [k2])).error === 'own_code');
+  await d.exec(`update tutor_link_codes set expires_at=now()-interval '1 day' where code='${k2}'`); t('wygasły kod', (await one(S, 'select tutor_redeem_code($1)', [k2])).error === 'expired_code');
+  await d.exec(`update tutor_link_codes set expires_at=now()+interval '1 day' where code='${k2}'; insert into srs_progress(user_id,card_key,word,translation,repetitions,interval_days) values ('${S}','dog|pies','dog','pies',5,40)`);
+  const pv = await one(S, 'select tutor_preview_code($1)', [k2]); t('podgląd: 1 zestaw, 2 słowa', pv.ok && pv.sets === 1 && pv.words === 2, pv);
+  const rd = await one(S, 'select tutor_redeem_code($1)', [k2]); t('podpięcie konta do karty', rd.ok && rd.link_id === K && rd.words === 1, rd);
+  const sr = await as(S, 'select card_key,repetitions from srs_progress order by 1'); t('powtórki ucznia: nowe dodane, własne nietknięte', sr.length === 2 && sr[1].repetitions === 5 && sr[0].repetitions === 1, sr);
+  t('uczeń widzi zestaw', (await as(S, 'select * from user_sets')).length === 1);
+  t('kod drugi raz', (await one(X, 'select tutor_redeem_code($1)', [k2])).error === 'used_code');
+  // karta + istniejące połączenie = scalenie
+  const K2 = await one(T, "select tutor_create_student('Kasia dubel')"); await as(T, 'insert into tutor_link_sets values ($1,1),($1,2)', [K2]); const k3 = await one(T, 'select tutor_create_link_code($1)', [K2]);
+  const r3 = await one(S, 'select tutor_redeem_code($1)', [k3]); L = await as(T, 'select * from tutor_list_students()');
+  t('drugi kod dla tego samego ucznia scala karty', r3.ok && r3.link_id === K && !L.some(x => x.link_id === K2) && (await as(S, 'select * from user_sets')).length === 2, [r3, L]);
+  const K3 = await one(T, "select tutor_create_student('Dubel 2')"); await as(T, "insert into tutor_lesson_progress(link_id,card_key,word) values ($1,'sun|słońce','sun')", [K3]);
+  t('ręczne scalenie', !(await as(T, 'select tutor_merge_students($1,$2)', [K3, K])).err && (await as(T, 'select * from tutor_lesson_progress where link_id=$1', [K])).length === 3);
+  t('scalenie połączonego w kartę zabronione', /not_found/.test((await as(T, 'select tutor_merge_students($1,$2)', [K, K3])).err || ''));
+  t('uczeń nie czyta postępu z lekcji', (await as(S, 'select * from tutor_lesson_progress')).length === 0);
+  await as(S, 'select tutor_unlink($1)', [K]); L = (await as(T, 'select * from tutor_list_students()')).find(x => x.link_id === K);
+  t('uczeń się rozłączył: katalog zostaje', L && !L.connected && L.label === 'Kasia' && (await as(S, 'select * from user_sets')).length === 0, L);
+  t('powtórki ucznia zostają', (await as(S, 'select * from srs_progress')).length === 2);
+  const k4 = await one(T, 'select tutor_create_link_code($1)', [K]); await one(S, 'select tutor_redeem_code($1)', [k4]); await as(T, 'select tutor_detach_student($1)', [K]);
+  t('nauczyciel odpina konto, karta zostaje', (await as(T, 'select * from tutor_link_sets where link_id=$1', [K])).length === 2 && (await as(S, 'select * from user_sets')).length === 0);
+  const k5 = await one(T, 'select tutor_create_link_code($1)', [K]); await one(S, 'select tutor_redeem_code($1)', [k5]); await d.exec(`delete from auth.users where id='${S}'`);
+  L = (await as(T, 'select * from tutor_list_students()')).find(x => x.link_id === K); t('uczeń usunął konto: katalog zostaje', L && !L.connected, L);
+  await as(T, 'select tutor_unlink($1)', [K]); t('nauczyciel usuwa ucznia', !(await as(T, 'select * from tutor_list_students()')).some(x => x.link_id === K));
+  t('anon nic nie wywoła', await (async () => { await d.exec("reset role; set role anon"); try { await d.query("select tutor_create_student('x')"); return false; } catch { return true; } finally { await d.exec('reset role'); } })());
+  console.log(bad ? bad + ' błędów' : 'OK'); process.exit(bad ? 1 : 0);
+})();

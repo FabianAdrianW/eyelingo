@@ -14,13 +14,13 @@ let fails = 0;
 const t = (name, ok, extra) => { console.log((ok ? 'PASS  ' : 'FAIL  ') + name + (ok ? '' : ' :: ' + extra)); if (!ok) fails++; };
 
 // ── atrapa bazy ──
-const calls = { upserts: 0, rpc: [], ins: {}, del: [], created: [] };
+const calls = { les: [], upserts: 0, rpc: [], ins: {}, del: [], created: [] };
 const state = { pro: true, noDb: false, owner: 'T1', students: [{ link_id: 'L1', student_id: 'S1', label: null, student_name: 'Kasia' }], linkSets: [{ link_id: 'L1', set_id: 7 }], tutors: [] };
 function builder(table) {
   const b = {
     _t: table,
     select() { return b; }, eq() { return b; }, in() { return b; }, order() { return b; }, limit() { return b; }, maybeSingle() { return b; }, single() { return b; },
-    upsert() { calls.upserts++; return Promise.resolve({ data: null, error: null }); },
+    upsert(v) { if (table === 'tutor_lesson_progress') calls.les.push(v); else calls.upserts++; return Promise.resolve({ data: null, error: null }); }, range() { return b; },
     insert(v) { calls.upserts++; (calls.ins[table] = calls.ins[table] || []).push(v); return Promise.resolve({ data: null, error: null }); },
     update() { return b; }, delete() { calls.del.push(table); return b; },
     then(res, rej) {
@@ -40,6 +40,7 @@ w.db = {
     if (state.noDb) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.' + name } };
     if (name === 'tutor_list_students') return { data: state.students, error: null };
     if (name === 'tutor_my_tutors') return { data: state.tutors, error: null };
+    if (name === 'tutor_create_student') return { data: 'L2', error: null };
     if (name === 'tutor_create_link_code') return { data: 'ABCD2345', error: null };
     if (name === 'tutor_preview_code') return { data: args.p_code === 'ABCD2345' ? { ok: true, tutor_name: 'Pani Ania' } : { ok: false, error: 'invalid_code' }, error: null };
     if (name === 'tutor_redeem_code') return { data: { ok: true, link_id: 'L9', tutor_name: 'Pani Ania' }, error: null };
@@ -50,6 +51,7 @@ w.eylIsPremium = async () => state.pro;
 let srsLocal = 0;
 w.usrsRecord = async function () { srsLocal++; };
 w._usrsSaveAll = function () { srsLocal++; };
+w._usrsLoad = function () { return { 'nauczyciel|x': { reps: 9 } }; };
 let matRendered = 0; w.matRenderMine = function () { matRendered++; };
 w.setCard = function (s) { return '<div class="mat-card"><div class="mat-card-count">' + s.name + '</div></div>'; };
 w.loadMySets = async function () { w._matSets = []; };
@@ -104,10 +106,9 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
   // nowy zestaw z panelu → po zapisie sam trafia do ucznia
   panel.querySelector('[data-a="ai"]').click(); await wait(100);
   t('„Z AI” otwiera kreator AI', calls.created.indexOf('ai') >= 0, calls.created);
-  state.newSet = true; await w.loadMySets(); await wait(300);
+  await w.eylTutorSetCreated(99); await wait(100);   // hook wołany przez kreator po zapisie
   const li = (calls.ins.tutor_link_sets || []).reduce((a, x) => a.concat(x), []);
   t('nowy zestaw sam przypisany do ucznia (set 99, link L1)', li.some(r => r.set_id === 99 && r.link_id === 'L1'), JSON.stringify(calls.ins));
-  state.newSet = false;
   panel.querySelector('[data-a="unpin"]').click(); await wait(80);
   w.document.querySelector('.tmd [data-x="1"]').click(); await wait(150);
   t('odepnij: potwierdzenie → delete na tutor_link_sets', calls.del.indexOf('tutor_link_sets') >= 0, calls.del);
@@ -118,8 +119,19 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
   T._test.forgetStudy(); w.showPage('dash'); t('wyjście do innej sekcji wyłącza tryb', !T.on() && !w.document.getElementById('mat-main-content').classList.contains('tutor-on'));
   T.setMode(true); await wait(150);
 
-  // 5. kod zaproszenia
-  panel.querySelector('[data-a="add"]').click(); await wait(150);
+  // 5. nowy uczeń bez konta, postęp z lekcji i kod
+  panel.querySelector('[data-a="add"]').click(); await wait(80);
+  w.document.getElementById('tmd-nm').value = 'Kasia'; w.document.getElementById('tmd-go').click(); await wait(20);
+  t('duplikat imienia: ostrzeżenie zamiast cichego dubla', /Masz już ucznia o tym imieniu/.test(w.document.getElementById('tmd-e').textContent) && calls.rpc.indexOf('tutor_create_student') < 0);
+  w.document.getElementById('tmd-nm').value = 'Zosia'; w.document.getElementById('tmd-go').click(); await wait(200);
+  t('karta ucznia tworzona bez kodu', calls.rpc.indexOf('tutor_create_student') >= 0 && !w.document.querySelector('.tmd-ov'));
+  await T._test.openLesson({ link_id: 'L1', label: 'Kasia', connected: true });
+  const own = calls.upserts; (calls.les = []).length = 0;
+  await w.db.from('srs_progress').upsert({ card_key: 'dog|pies', word: 'dog', translation: 'pies', lang: 'en', ease_factor: 2.5, repetitions: 1, interval_days: 1, next_review: '2026-12-23' });
+  await wait(30);
+  t('lekcja: zapis idzie na kartę ucznia, nie do srs_progress', calls.les.length === 1 && calls.les[0][0].link_id === 'L1' && !('user_id' in calls.les[0][0]) && calls.upserts === own, JSON.stringify(calls.les));
+  t('lekcja: silnik czyta postęp ucznia, nie nauczyciela', w._usrsLoad('T1')['dog|pies'].reps === 1 && !w._usrsLoad('T1')['nauczyciel|x'] && T.prog('dog|pies').r === 1);
+  T.newCode({ link_id: 'L2', label: 'Zosia' }); await wait(150);
   const code = w.document.getElementById('tmd-code');
   t('modal kodu: pokazuje ABCD-2345 i QR', !!code && code.textContent === 'ABCD-2345' && !!w.document.querySelector('.tmd-qr svg'));
   w.document.getElementById('tmd-ok').click(); await wait(100);
@@ -154,7 +166,7 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
   await w.loadMySets(); await wait(300);
   const s7 = (w._matSets || []).filter(s => s.id === 7)[0];
   t('uczeń: zestaw nauczyciela dołączony z _tutor', !!s7 && s7._tutor === 'Pani Ania', JSON.stringify(s7));
-  t('uczeń: karta ma plakietkę „od nauczyciela”', /od nauczyciela: Pani Ania/.test(w.setCard(s7)));
+  t('uczeń: karta ma plakietkę „od nauczyciela”', /od nauczyciela: Pani Ania/.test(w.setCard(s7).replace(/<[^>]+>/g,'')));
   t('uczeń: pasek z nauczycielem', /Nauczyciel: Pani Ania/.test(w.document.getElementById('tutor-student-bar').innerHTML) && /Mam kod od nauczyciela/.test(w.document.getElementById('tutor-student-bar').innerHTML));
 
   // 10. brak migracji → funkcja niewidoczna
@@ -220,7 +232,7 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
   tt('„Z AI” otwiera kreator nowego zestawu od razu na temacie', log.man === 1 && log.topic === 1, JSON.stringify(log));
   P.querySelector('[data-a="new"]').click(); await new Promise(r => setTimeout(r, 200));
   tt('„Nowy zestaw” otwiera kreator (widok wyboru)', log.man === 2 && log.topic === 1);
-  P.querySelector('.trow').click();
+  P.querySelector('.trow').click(); await new Promise(r => setTimeout(r, 200));
   tt('klik w wiersz otwiera zestaw (openSet)', !!log.opened);
   x.go('set'); tt('ekran zestawu: tryb zostaje', x.EylTutor.on());
   x.go('ucz'); tt('wyjście z Moich zestawów wyłącza tryb', !x.EylTutor.on() && !sm.classList.contains('tutor-on') && x.document.querySelector('#s-mine .h1').textContent === 'Moje zestawy');

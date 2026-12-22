@@ -19,7 +19,7 @@
  * ──────────────────────────────────────────────────────────────────────────
  */
 
-const CACHE = 'eyelingo-shell-v29';   // bump wersji => stary, zepsuty cache zostaje wyczyszczony
+const CACHE = 'eyelingo-shell-v31';   // bump wersji => stary, zepsuty cache zostaje wyczyszczony
 
 // Pliki shellu (ścieżki względne — działają też pod /repo/ na GitHub Pages)
 const SHELL = [
@@ -33,6 +33,7 @@ const SHELL = [
   './apple-touch-icon-180.png',
   './i18n.js',
   './eyl-settle.js',
+  './eyl-safe.js',
   './i18n/en.json',
   './community.js'
 ];
